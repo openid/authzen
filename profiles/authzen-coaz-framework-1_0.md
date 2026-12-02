@@ -482,39 +482,39 @@ correspondence. Unless the binding states otherwise, the operation is
 permitted only if every decision is a permit ({{errors}}).
 
 The following non-normative example, using the illustrative binding of
-{{example-mappings}}, authorizes moving several documents into a folder: one
-`write` decision on the destination folder, and one `delete` decision for each
-document listed in `request.document_ids`.
+{{example-mappings}}, extends the move of {{fig-example-evaluations}} to
+several files: one `read` decision for each file listed in `request.files`,
+and one `write` decision on the destination folder.
 
 ~~~ json
 {
   "evaluations": {
     "subject": { "type": "identity", "id": "$token.sub" },
     "evaluations": [
+      { "for_each": "$request.files",
+        "action": { "name": "read" },
+        "resource": { "type": "file", "id": "$item" } },
       { "action": { "name": "write" },
         "resource": { "type": "folder",
-                      "id": "$request.destination" } },
-      { "for_each": "$request.document_ids",
-        "action": { "name": "delete" },
-        "resource": { "type": "document", "id": "$item" } }
+                      "id": "$request.destination" } }
     ]
   }
 }
 ~~~
 {: #fig-example-for-each title="Mapping using for_each"}
 
-For a request with `"document_ids": ["d1", "d2"]` and a `destination` of `f9`,
-the PEP constructs an Access Evaluations request with the top-level `subject`
-and the following `evaluations` array:
+For a request with `"files": ["q3.pdf", "q4.pdf"]` and a `destination` of
+`archive`, the PEP constructs an Access Evaluations request with the
+top-level `subject` and the following `evaluations` array:
 
 ~~~ json
 [
+  { "action": { "name": "read" },
+    "resource": { "type": "file", "id": "q3.pdf" } },
+  { "action": { "name": "read" },
+    "resource": { "type": "file", "id": "q4.pdf" } },
   { "action": { "name": "write" },
-    "resource": { "type": "folder", "id": "f9" } },
-  { "action": { "name": "delete" },
-    "resource": { "type": "document", "id": "d1" } },
-  { "action": { "name": "delete" },
-    "resource": { "type": "document", "id": "d2" } }
+    "resource": { "type": "folder", "id": "archive" } }
 ]
 ~~~
 {: #fig-example-for-each-constructed title="Evaluations constructed from the mapping using for_each"}
@@ -524,15 +524,15 @@ expressions select from it, for example `"$item.department.id"`.
 
 The `for_each` expression can also filter or reshape the list, using the
 operations of the binding's expression language; in CEL, these are the
-standard `filter` and `map` macros. For instance, where `request.documents`
+standard `filter` and `map` macros. For instance, where `request.files`
 lists maps with `id` and `folder` members, the following entry asks for a
-`delete` decision only for the documents not already in the destination:
+`read` decision only for the files not already in the destination:
 
 ~~~ json
 { "for_each":
-    "$request.documents.filter(d, d.folder != request.destination)",
-  "action": { "name": "delete" },
-  "resource": { "type": "document", "id": "$item.id" } }
+    "$request.files.filter(f, f.folder != request.destination)",
+  "action": { "name": "read" },
+  "resource": { "type": "file", "id": "$item.id" } }
 ~~~
 {: #fig-example-for-each-filter title="A for_each expression that filters"}
 
