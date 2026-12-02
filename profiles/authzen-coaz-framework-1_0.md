@@ -522,6 +522,25 @@ and the following `evaluations` array:
 An element need not be a scalar. Where each element is a map, the entry's
 expressions select from it, for example `"$item.department.id"`.
 
+The `for_each` expression can also filter or reshape the list, using the
+operations of the binding's expression language; in CEL, these are the
+standard `filter` and `map` macros. For instance, where `request.documents`
+lists maps with `id` and `folder` members, the following entry asks for a
+`delete` decision only for the documents not already in the destination:
+
+~~~ json
+{ "for_each":
+    "$request.documents.filter(d, d.folder != request.destination)",
+  "action": { "name": "delete" },
+  "resource": { "type": "document", "id": "$item.id" } }
+~~~
+{: #fig-example-for-each-filter title="A for_each expression that filters"}
+
+This framework deliberately defines no separate terms for filtering or
+mapping. Choosing the list is the job of the `for_each` expression, and
+turning each element into an evaluation is the job of the entry's other
+values, which are resolved once per element.
+
 ## Default and Declared Mappings {#default-declared}
 
 A binding MAY support either or both of the following sources of mappings. This
