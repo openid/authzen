@@ -593,6 +593,16 @@ Decomposing the entry is also what makes the structural check of
 `actions`, and `datatypes` are subsets of the request's is exactly an entry
 reassembled from cells the PDP permitted.
 
+A binding for an authorization details type MAY change this section for
+entries of that type, in two ways. It MAY replace the evaluation formed for
+each cell, for example with one that carries type-specific members to the
+PDP. And for a type that carries its multiplicity in a type-specific member,
+it MAY define how an entry decomposes into cells. A binding that defines a
+decomposition also defines how those cells reassemble ({{rar-denial}}) and
+the check its returned entries must pass ({{rar-response}}). Nothing else in
+this profile changes: gate tuples are still formed, the batch is still
+bounded ({{bounded}}), and no entry may be broadened ({{no-broadening}}).
+
 ### Gate Tuples Are Always Present {#gate-required}
 
 An AS MUST include a gate tuple in every evaluation request it forms under
@@ -848,6 +858,10 @@ Reassembly is what the AS does absent a `authorization_details` key in the
 response. Where the PDP returns one, it replaces the reassembled array and is
 checked against the request as {{rar-response}} requires.
 
+For an entry whose type has a binding that defines its own decomposition
+({{rar-tuple}}), the binding's reassembly replaces this section's. It MUST
+NOT return anything the PDP denied.
+
 # Processing the Evaluation Response {#shaping}
 
 A PDP MAY return, in the response `context`, information that shapes the
@@ -1006,7 +1020,9 @@ for arbitrary authorization detail types. This profile therefore requires:
 * **Type-specific members.** For members beyond those defined in
   {{RFC9396}}, the AS MUST either apply a validator specific to that
   authorization details type or reject the decision. An AS MUST NOT pass
-  unvalidated structure into an issued token.
+  unvalidated structure into an issued token. Where a binding defines the
+  type's decomposition ({{rar-tuple}}), the check it defines is such a
+  validator.
 
 ### `crit`
 
