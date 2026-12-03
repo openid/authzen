@@ -1386,6 +1386,10 @@ A successful response is an HTTPS response with a status code of `200` and a `Co
 
 The request URL MUST be the value of the corresponding endpoint parameter, as defined in {{table-api-endpoints}}, if it is provided in the Policy Decision Point metadata ({{pdp-metadata-data-endpoint}}). If no Policy Decision Point metadata is available, the URL SHOULD be formed by appending the default path, as defined in {{table-api-endpoints}}, to the PDP's base URL (which is the `policy_decision_point` value from the Policy Decision Point metadata, if available).
 
+Policy Decision Point metadata is not available only when the PDP does not publish it, which the PDP indicates by answering the metadata request ({{pdp-metadata-access-request}}) with `404`. A failure to retrieve the metadata, such as a timeout, a connection failure or a `5xx` response, and metadata that fails validation ({{pdp-metadata-data-endpoint-validation}}) do not make metadata unavailable, and the PEP MUST NOT form request URLs from the default paths in these cases.
+
+A PEP that has previously retrieved valid metadata from a PDP MUST treat a later `404` from that PDP's metadata endpoint as a failure to retrieve the metadata. Since a PEP that has just started cannot know this, a deployment whose PDP publishes metadata MAY configure the PEP to treat a `404` as such a failure from the start.
+
 The following table provides an overview of the API endpoints defined in this binding:
 
 | API Endpoint       | Default Path               | Metadata Parameter          | Request Schema                 | Response Schema                 |
@@ -1802,6 +1806,10 @@ When using unsigned metadata, the party issuing the metadata is the PDP itself. 
 ## Metadata Caching {#security-metadata-caching}
 
 Policy Decision Point metadata is retrieved using an HTTP GET request, as specified in {{pdp-metadata-access-request}}. Normal HTTP caching behaviors apply, meaning that the GET may retrieve a cached copy of the content, rather than the latest copy. Implementations should utilize HTTP caching directives such as Cache-Control with max-age, as defined in {{RFC7234}}, to enable caching of retrieved metadata for appropriate time periods.
+
+How long a PEP continues to use previously retrieved metadata after a failure to retrieve it, before it fails its requests, is a local decision. It affects only availability, since the PEP does not use the default paths in either case.
+
+As a consequence, when a PDP that published metadata is replaced or rolled back to a version that publishes none, a running PEP fails its requests until it is restarted or reconfigured, instead of switching to the default paths.
 
 # IANA Considerations {#iana}
 
