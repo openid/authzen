@@ -188,7 +188,7 @@ This binding fulfils the binding conformance requirements of the COAZ Framework
 | Mapping location | `x-authzen-mapping` in a tool's `inputSchema`; otherwise the default mapping ({{declared-mappings}}, {{default-mappings}}) |
 | Literal/expression discriminator | framework default: `$` prefix, `$$` escape ({{expressions}}) |
 | Expression language | framework default: Common Expression Language {{CEL}} ({{expressions}}) |
-| Envelopes | `evaluation` and `evaluations` ({{mapping-envelopes}}) |
+| Envelopes | `evaluation` and `evaluations`; `for_each` permitted, with a PEP-configured maximum ({{mapping-envelopes}}) |
 | Operations in scope | All client-to-server MCP 2026-07-28 requests, per the default mapping table, plus methods from earlier versions; pass-through set listed ({{default-mappings}}, {{earlier-versions}}) |
 | Default mapping behavior | Per-method default mapping table ({{default-mappings}}) |
 | Declared mapping behavior | MCP server MAY declare a mapping for a tool; overrides the default for that tool ({{declared-mappings}}) |
@@ -365,17 +365,25 @@ a single top-level member — its envelope — whose key names the AuthZEN API t
 call. This binding permits both envelope keys defined by the framework:
 
 - `evaluation` — a template for a single-decision Access Evaluation request.
-  Every default mapping in this binding uses this envelope
+  Every default mapping in this binding but one uses this envelope
   ({{default-mappings}}), and it is the RECOMMENDED envelope for declared
   mappings that require one decision.
 
 - `evaluations` — a template for a multi-decision Access Evaluations request,
-  for tools whose single invocation requires more than one decision (see
-  {{fig-coaz-multi}}).
+  for operations whose single invocation requires more than one decision (see
+  {{fig-coaz-multi}} and {{subscriptions}}).
 
 A mapping whose top-level structure is anything other than exactly one of these
 two keys is malformed, and the PEP MUST treat it as a mapping error
 ({{mapping-errors}}).
+
+This binding permits `for_each` in an entry of an `evaluations` array, as the
+COAZ Framework defines it {{COAZFW}}, for operations that carry a list of
+entities that each need a decision. The PEP MUST be configured with the
+maximum number of evaluations a constructed request may contain. A mapping
+that would produce more than that maximum, or no evaluations at all, is a
+mapping error ({{mapping-errors}}). The message is allowed only if every
+decision is a permit.
 
 A PDP used with this binding MUST support the Access Evaluation API. Where a
 declared mapping uses the `evaluations` envelope, the PEP MUST either send the
@@ -448,9 +456,10 @@ This binding defines a default mapping for each MCP method. A PEP MUST apply the
 default mapping for a method unless a declared mapping applies to the specific
 operation ({{declared-mappings}}).
 
-Every default mapping uses the `evaluation` envelope ({{mapping-envelopes}})
-and shares the following `subject` and `context`, which establish the subject
-(the user on whose behalf the agent acts) and the agent context:
+Every default mapping except that for `subscriptions/listen`
+({{subscriptions}}) uses the `evaluation` envelope ({{mapping-envelopes}}),
+and all of them share the following `subject` and `context`, which establish
+the subject (the user on whose behalf the agent acts) and the agent context:
 
 ~~~ json
 {
@@ -565,29 +574,46 @@ covered in {{earlier-versions}}.
       "id":   "$params.ref.type == 'ref/prompt' ? $params.ref.name : $params.ref.uri" } } }
 ~~~
 
-## Subscriptions
+## Subscriptions {#subscriptions}
 
 A `subscriptions/listen` request opens a stream on which the server delivers
 the notifications the client opts in to. The `notifications` filter in its
 `params` lists those notification types and, in `resourceSubscriptions`, the
-URIs of the resources whose updates the client wants. The default mapping
-authorizes opening the stream against the server and carries the whole filter
-in `context`, so that policy can evaluate what the stream will deliver:
+URIs of the resources whose updates the client wants. `resourceSubscriptions`
+replaces the `resources/subscribe` method of earlier MCP versions
+({{earlier-versions}}).
+
+The default mapping asks for one decision on opening the stream, against the
+server, and one decision per subscribed URI, in the shape of the
+`resources/subscribe` mapping, using `for_each` ({{mapping-envelopes}}):
 
 ~~~ jsonc
 // subscriptions/listen
-{ "evaluation": {
+{ "evaluations": {
     "subject": { "type": "identity", "id": "$token.sub" },
     "context": { "agent": "$token.?client_id", "notifications": "$params.notifications" },
-    "action": { "name": "subscriptions/listen" },
-    "resource": { "type": "mcp_server", "id": "$token.aud" } } }
+    "evaluations": [
+      { "action": { "name": "subscriptions/listen" },
+        "resource": { "type": "mcp_server", "id": "$token.aud" } },
+      { "for_each": "$params.notifications.?resourceSubscriptions",
+        "action": { "name": "resources/subscribe" },
+        "resource": { "type": "resource", "id": "$item" } } ] } }
 ~~~
+
+A request with no `resourceSubscriptions` constructs the stream decision
+alone. The stream is opened only if every decision is a permit, so a denied
+URI refuses the whole request, and the client can retry with fewer URIs.
+
+Because each URI is decided as the resource of its own evaluation, a policy
+written for `resources/subscribe` applies unchanged to clients using
+2026-07-28, and a PEP serving both protocol versions asks the PDP the same
+question for the same permission. The full filter remains in `context` for
+policy that depends on the notification types requested.
 
 Notifications delivered on the stream are pass-through and are not authorized
 individually. A `notifications/resources/updated` notification reveals that a
 resource has changed, so a policy that restricts which resources a subject may
-read SHOULD also restrict the URIs a subject may list in
-`context.notifications.resourceSubscriptions`.
+read SHOULD restrict `resources/subscribe` on the same resources.
 
 ## Logging
 
