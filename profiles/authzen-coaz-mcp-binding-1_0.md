@@ -530,7 +530,7 @@ The default mappings are:
     "action": { "name": "completion/complete" },
     "resource": {
       "type": "$params.ref.type == 'ref/prompt' ? 'prompt' : 'resource'",
-      "id":   "$params.ref.type == 'ref/prompt' ? $params.ref.name : $params.ref.uri" } } }
+      "id":   "$params.ref.type == 'ref/prompt' ? params.ref.name : params.ref.uri" } } }
 ~~~
 
 ## Logging
