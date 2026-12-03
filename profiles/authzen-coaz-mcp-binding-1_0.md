@@ -96,7 +96,9 @@ MCP messages can be authorized without per-operation configuration, and allows
 MCP servers to override the default for a specific tool by *declaring* a mapping
 in the tool's input schema using Common Expression Language (CEL) {{CEL}}. It
 also defines how an MCP server advertises declared mappings so that clients can
-understand how authorization will be performed.
+understand how authorization will be performed, and how a PEP MAY filter the
+results of MCP list methods so that a caller sees only the tools, prompts, and
+resources it is permitted to see.
 
 --- middle
 
@@ -126,7 +128,10 @@ that framework to MCP's information model.
 This binding authorizes **all** MCP messages. It does
 so by defining a fixed default mapping for each MCP method ({{default-mappings}}),
 which a PEP applies unless an MCP server has declared a more specific mapping for
-a particular tool ({{declared-mappings}}).
+a particular tool ({{declared-mappings}}). In addition, a PEP MAY filter the
+results of the MCP list methods (`tools/list`, `prompts/list`, and
+`resources/list`) so that each listed item is returned only if the caller is
+permitted to see it ({{list-filtering}}).
 
 ## Requirements Notation and Conventions
 
@@ -180,6 +185,7 @@ This binding fulfils the binding conformance requirements of the COAZ Framework
 | Trust-anchored fields | `subject.id` SHOULD be anchored to the subject-identity claim; when it is, it is enforced by verification against `$token.sub`, and a mapping MAY override its source for edge cases ({{declared-mappings}}) |
 | Error transport | JSON-RPC 2.0 error responses ({{error-handling}}) |
 | Discoverability | Declared mappings advertised in the `tools/list` response ({{declaring-support}}) |
+| List result filtering (binding-specific; OPTIONAL) | PEP MAY filter `tools/list`, `prompts/list`, and `resources/list` results using the Resource Search API or Access Evaluation(s) ({{list-filtering}}) |
 
 ## Architecture
 
@@ -466,6 +472,11 @@ it from `aud`.
 The default mappings are:
 
 ## Tools
+
+The default mappings for the list methods (`tools/list`, `resources/list`, and
+`prompts/list`) authorize the act of listing on the MCP server as a whole. They
+do not determine which items appear in the list; a PEP MAY additionally filter
+the listed items as defined in {{list-filtering}}.
 
 ~~~ jsonc
 // tools/list
@@ -774,6 +785,142 @@ so on the basis of the verified `subject.id`, not the declared `subject.type`:
 ~~~
 {: #fig-coaz-conditions title="Declared mapping using CEL conditional expressions"}
 
+# Filtering List Results {#list-filtering}
+
+The default mappings for `tools/list`, `prompts/list`, and `resources/list`
+({{default-mappings}}) decide whether the caller may list at all. They do not
+decide which items the caller sees: an unfiltered response discloses every
+tool, prompt, or resource the MCP server offers, including those the caller is
+not permitted to use. This section defines an OPTIONAL behavior by which a PEP
+removes from a list response the items the caller is not permitted to see.
+
+List filtering is a fixed behavior of this binding, applied to the response of a
+list method. It is not a COAZ mapping: it does not use the mapping envelope, it
+cannot be declared or overridden by an MCP server, and it does not change how
+any mapping is selected or resolved.
+
+## Applicability
+
+A PEP MAY perform list filtering. Whether it does so is a deployment decision;
+it requires no change to the MCP server or the MCP client. When a PEP performs
+list filtering for a list method, it MUST do so as specified in this section.
+
+List filtering is applied only after the list request has been permitted by its
+default mapping and the MCP server has returned a successful response. A list
+request that is denied, or that results in a mapping error, is refused as
+specified in {{error-handling}} and is never filtered.
+
+## Filtering Request
+
+For each listed item, the PEP determines whether the subject may see it, using
+the following SARC values:
+
+| List method | action.name | resource.type | resource.id (item identifier) |
+|:---|:---|:---|:---|
+| `tools/list` | `tools/list` | `tool` | the tool's `name` |
+| `prompts/list` | `prompts/list` | `prompt` | the prompt's `name` |
+| `resources/list` | `resources/list` | `resource` | the resource's `uri` |
+{: #fig-list-filter-table title="SARC values for list filtering"}
+
+The `subject` and `context` are those of the default mapping for the list
+method, resolved for the same request: `subject` is
+`{ "type": "identity", "id": $token.sub }`, with `subject.id` anchored to the
+subject-identity claim ({{subject-identity-claim}}), and `context` is
+`{ "agent": $token.?client_id }`.
+
+The action deliberately reuses the list method's name. In the default mapping
+the action applies to a resource of type `mcp_server` ("may this subject list
+this server?"); in list filtering it applies to the individual item ("may this
+subject see this tool in a listing?"). The `resource.type` values are those used
+by the default mappings for `tools/call`, `prompts/get`, and `resources/read`,
+so that policy refers to the same resource identifiers for visibility and for
+use.
+
+A PEP MUST obtain the visibility of the listed items in one of the following
+ways:
+
+- **Resource Search.** The PEP sends one Resource Search request
+  ({{AUTHZEN}}, Section 8) with the `subject`, `action`, and `context` above and
+  a `resource` containing only the `type`. If the response is paginated, the PEP
+  MUST retrieve every page. An item is visible if and only if the search results
+  contain a resource whose `type` and `id` are equal to the item's
+  `resource.type` and identifier.
+
+- **Access Evaluation(s).** The PEP evaluates one decision per listed item,
+  either as a single Access Evaluations request ({{AUTHZEN}}, Section 7) whose
+  `evaluations` array contains one entry per item, or as one Access Evaluation
+  request per item. An item is visible if and only if its decision is `true`.
+
+Resource Search requires the PDP to know the set of items that exist (for
+example, the tools offered by each MCP server). Access Evaluation(s) does not,
+because the PEP supplies the items from the list response, and it works with
+any AuthZEN PDP. A PEP SHOULD use Resource Search only when its PDP supports the
+Resource Search API (as indicated by `search_resource_endpoint` in the PDP's
+metadata) and has knowledge of the listed items.
+
+The following non-normative example shows the Resource Search request a PEP
+sends to filter the `tools/list` response of {{fig-tools-list}} for the token of
+{{fig-token-claims}}:
+
+~~~ json
+{
+  "subject": { "type": "identity", "id": "alice@example.com" },
+  "action": { "name": "tools/list" },
+  "resource": { "type": "tool" },
+  "context": { "agent": "http://agentprovider.com/agent-app-id" }
+}
+~~~
+{: #fig-list-filter-search title="Resource Search request for filtering tools/list"}
+
+If the PDP responds:
+
+~~~ json
+{
+  "results": [
+    { "type": "tool", "id": "get_local_weather" },
+    { "type": "tool", "id": "delete_customer" }
+  ]
+}
+~~~
+{: #fig-list-filter-results title="Resource Search response"}
+
+the PEP returns a `tools/list` response containing only `get_local_weather`.
+`get_customer` is removed because it is not in the results, and
+`delete_customer` is ignored because the MCP server did not list it.
+
+## Constructing the Filtered Response
+
+The PEP MUST return the MCP server's list response with every item that is not
+visible removed, and MUST NOT otherwise modify the retained items, including
+any `x-authzen-mapping` they carry. In particular:
+
+- The PEP MUST NOT add items to the list. Search results that do not correspond
+  to an item in the MCP server's response MUST be ignored.
+
+- Where the list response is paginated by MCP (`nextCursor`), the PEP filters
+  each page independently and MUST pass `nextCursor` through unchanged. A
+  filtered page MAY be empty while `nextCursor` is still present.
+
+## Failure Handling
+
+List filtering fails closed. If the PEP cannot reach the PDP, receives an
+invalid or unparseable response, or cannot retrieve every page of a Resource
+Search response, it MUST treat the outcome as a PDP communication error
+({{pdp-errors}}) and MUST NOT return the unfiltered list. An item whose
+visibility cannot be determined MUST be treated as not visible.
+
+## Relationship to Operation Authorization
+
+List filtering controls what a caller can see. It does not authorize any
+operation. Each subsequent `tools/call`, `prompts/get`, or `resources/read` is
+authorized independently by its default or declared mapping, regardless of
+whether the item appeared in a filtered list. A tool that is visible may still
+be denied when called, and an MCP server MUST NOT rely on list filtering in
+place of operation authorization (see {{security-considerations}}).
+
+Resource templates (`resources/templates/list`) and tasks (`tasks/list`) are not
+covered by list filtering in this version of the binding.
+
 # PEP Behavior {#pep-behavior}
 
 When an MCP message is processed, the PEP MUST:
@@ -824,6 +971,10 @@ When an MCP message is processed, the PEP MUST:
 9. Enforce the response: if every decision is `true` (permit), allow the message
    to proceed; if any decision is `false` (deny), do not allow it and return a
    JSON-RPC error ({{authorization-denial}}).
+
+10. If the message is a `tools/list`, `prompts/list`, or `resources/list` request
+    and the PEP performs list filtering, filter the MCP server's successful
+    response before returning it to the caller ({{list-filtering}}).
 
 # Error Handling {#error-handling}
 
@@ -885,7 +1036,9 @@ tool-level error result is left to the implementation.
 ## PDP Communication Errors {#pdp-errors}
 
 If the PEP cannot reach the PDP or receives an invalid response, it MUST return
-error code `-32603` (Internal error).
+error code `-32603` (Internal error). This includes a failure while filtering a
+list response ({{list-filtering}}); in that case the PEP MUST NOT return the
+unfiltered list.
 
 ~~~ json
 {
@@ -971,10 +1124,26 @@ that the PDP evaluated an omitted input. The operation-binding check in
 {{pep-behavior}} prevents a permit from being transplanted onto a changed
 message after evaluation; it does not make omitted inputs authorization-relevant.
 
+## List Filtering Is Not Operation Authorization
+
+List filtering ({{list-filtering}}) reduces what a caller can discover; it is not
+a security boundary for invoking operations. A caller can invoke a tool, prompt,
+or resource by name or URI without having seen it in a list. Every operation
+MUST therefore be authorized by its own default or declared mapping, whether or
+not list filtering is in use.
+
+Because a declared mapping can make a tool's authorization depend on its
+arguments, visibility in a list cannot predict whether a particular call will
+be permitted. Policy authors SHOULD keep visibility policy (the list-method
+actions on `tool`, `prompt`, and `resource`) consistent with operation policy,
+so that callers are not shown items they can never use.
+
 ## Fail-Closed Enforcement
 
 As required by the framework, the PEP MUST fail closed: a mapping error, a
 denial, or a PDP communication failure all result in the message being refused.
+When list filtering is in use, a failure to filter results in the list response
+being refused rather than returned unfiltered.
 
 ## Transport Security
 
@@ -1008,7 +1177,9 @@ MCP's information model and JSON-RPC transport.
 The constructed request and the decision response are defined by {{AUTHZEN}}.
 This binding uses the Access Evaluation API for single-decision mappings —
 including every default mapping — and the Access Evaluations API where a
-declared mapping requires multiple decisions ({{mapping-envelopes}}).
+declared mapping requires multiple decisions ({{mapping-envelopes}}). A PEP that
+filters list results MAY additionally use the Resource Search API
+({{list-filtering}}).
 
 ## Model Context Protocol
 
