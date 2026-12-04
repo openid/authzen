@@ -1388,7 +1388,7 @@ The request URL MUST be the value of the corresponding endpoint parameter, as de
 
 Policy Decision Point metadata is not available only when the PDP does not publish it, which the PDP indicates by answering the metadata request ({{pdp-metadata-access-request}}) with `404`. A failure to retrieve the metadata, such as a timeout, a connection failure or a `5xx` response, and metadata that fails validation ({{pdp-metadata-data-endpoint-validation}}) do not make metadata unavailable, and the PEP MUST NOT form request URLs from the default paths in these cases.
 
-A PEP that has previously retrieved valid metadata from a PDP MUST treat a later `404` from that PDP's metadata endpoint as a failure to retrieve the metadata. Since a PEP that has just started cannot know this, a deployment whose PDP publishes metadata MAY configure the PEP to treat a `404` as such a failure from the start.
+A PEP that has previously retrieved valid metadata from a PDP, or is configured to expect metadata from it, MUST treat a `404` from that PDP's metadata endpoint as a failure to retrieve the metadata. Having retrieved the metadata need not be limited to one running process: a deployment with several PEP instances can share this state, or configure every instance to expect metadata, so that all instances treat a `404` the same way.
 
 The following table provides an overview of the API endpoints defined in this binding:
 
@@ -1809,7 +1809,7 @@ Policy Decision Point metadata is retrieved using an HTTP GET request, as specif
 
 How long a PEP continues to use previously retrieved metadata after a failure to retrieve it, before it fails its requests, is a local decision. It affects only availability, since the PEP does not use the default paths in either case.
 
-As a consequence, when a PDP that published metadata is replaced or rolled back to a version that publishes none, a running PEP fails its requests until it is restarted or reconfigured, instead of switching to the default paths.
+As a consequence, when a PDP that published metadata is replaced or rolled back to a version that publishes none, a PEP that has retrieved metadata from it or is configured to expect it fails its requests until its configuration or retained state is updated, instead of switching to the default paths.
 
 # IANA Considerations {#iana}
 
