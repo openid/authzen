@@ -591,10 +591,11 @@ server, and one decision per subscribed URI, in the shape of the
 // subscriptions/listen
 { "evaluations": {
     "subject": { "type": "identity", "id": "$token.sub" },
-    "context": { "agent": "$token.?client_id", "notifications": "$params.notifications" },
+    "context": { "agent": "$token.?client_id" },
     "evaluations": [
       { "action": { "name": "subscriptions/listen" },
-        "resource": { "type": "mcp_server", "id": "$token.aud" } },
+        "resource": { "type": "mcp_server", "id": "$token.aud" },
+        "context": { "agent": "$token.?client_id", "notifications": "$params.notifications" } },
       { "for_each": "$params.notifications.?resourceSubscriptions",
         "action": { "name": "resources/subscribe" },
         "resource": { "type": "resource", "id": "$item" } } ] } }
@@ -603,12 +604,6 @@ server, and one decision per subscribed URI, in the shape of the
 A request with no `resourceSubscriptions` constructs the stream decision
 alone. The stream is opened only if every decision is a permit, so a denied
 URI refuses the whole request, and the client can retry with fewer URIs.
-
-Because each URI is decided as the resource of its own evaluation, a policy
-written for `resources/subscribe` applies unchanged to clients using
-2026-07-28, and a PEP serving both protocol versions asks the PDP the same
-question for the same permission. The full filter remains in `context` for
-policy that depends on the notification types requested.
 
 Notifications delivered on the stream are pass-through and are not authorized
 individually. A `notifications/resources/updated` notification reveals that a
