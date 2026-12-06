@@ -19,6 +19,10 @@ COAZ (Compatible with OpenID AuthZEN) is a protocol-neutral framework for mappin
 
 COAZ-MCP is the COAZ binding for the Model Context Protocol (MCP), defining how MCP JSON-RPC messages map into AuthZEN Authorization API requests. It is at `profiles/authzen-coaz-mcp-binding-1_0.md`. The HTML version is available [here](https://openid.github.io/authzen/authzen-coaz-mcp-binding-1_0.html).
 
+## Draft REST API Gateway Profile
+
+A profile that maps OpenAPI-described REST APIs to AuthZEN Authorization API requests, so that API gateways can act as AuthZEN PEPs. It defines a default mapping from any HTTP request and an `x-authzen-mapping` OpenAPI extension for per-operation overrides. It is at `profiles/authzen-api-gateway-profile-1_0.md`. The HTML version is available [here](https://openid.github.io/authzen/authzen-api-gateway-profile-1_0.html).
+
 ## Draft Access Request and Approval Profile
 A profile that specifies an approval workflow for handling denials in a structured way.
 The HTML version is available [here](https://openid.github.io/authzen/authzen-access-request-approval-profile-1_0.html)

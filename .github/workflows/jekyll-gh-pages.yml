@@ -34,6 +34,9 @@ jobs:
           - name: coaz-mcp-binding
             source: profiles/authzen-coaz-mcp-binding-1_0.md
             html: authzen-coaz-mcp-binding-1_0.html
+          - name: api-gateway-profile
+            source: profiles/authzen-api-gateway-profile-1_0.md
+            html: authzen-api-gateway-profile-1_0.html
           - name: mcp-profile
             source: profiles/authzen-mcp-profile-1_0.md
             html: authzen-mcp-profile-1_0.html
