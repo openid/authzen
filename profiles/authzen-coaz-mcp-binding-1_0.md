@@ -1,6 +1,6 @@
 ---
-title: "COAZ-MCP: COAZ Binding for the Model Context Protocol - Draft 1"
-abbrev: "coaz-mcp"
+title: "COAZ-MCP 2026-07-28: COAZ Binding for the Model Context Protocol 2026-07-28"
+abbrev: "coaz-mcp-2026-07-28"
 category: std
 date: 2026-02-13
 ipr: none
@@ -59,12 +59,12 @@ normative:
         org: SGNL
     date: 2026
   MCP:
-    title: "Model Context Protocol Specification"
-    target: https://spec.modelcontextprotocol.io/
+    title: "Model Context Protocol Specification, Version 2026-07-28"
+    target: https://modelcontextprotocol.io/specification/2026-07-28
     author:
       -
         name: Anthropic
-    date: 2025
+    date: 2026
   JSONRPC:
     title: "JSON-RPC 2.0 Specification"
     target: https://www.jsonrpc.org/specification
@@ -86,8 +86,9 @@ informative:
 
 --- abstract
 
-This specification defines COAZ-MCP, the COAZ binding — as defined by the COAZ
-Framework {{COAZFW}} — for the Model Context Protocol (MCP) {{MCP}}. It defines how MCP
+This specification defines COAZ-MCP 2026-07-28, the COAZ binding — as defined
+by the COAZ Framework {{COAZFW}} — for version 2026-07-28 of the Model Context
+Protocol (MCP) {{MCP}}. It defines how MCP
 JSON-RPC messages are mapped into requests to the OpenID AuthZEN Authorization
 API {{AUTHZEN}}, enabling MCP gateways and servers to perform fine-grained,
 parameter-level authorization through an AuthZEN Policy Decision Point (PDP).
@@ -120,8 +121,22 @@ The OpenID AuthZEN Authorization API {{AUTHZEN}} provides standardized,
 fine-grained authorization using the Subject-Action-Resource-Context (SARC)
 model. The COAZ Framework {{COAZFW}} defines, in a protocol-neutral way, how to
 project the information model of a protocol into an AuthZEN Authorization API
-request. This specification is COAZ-MCP, the COAZ *binding* for MCP: it binds
-that framework to MCP's information model.
+request. This specification is COAZ-MCP 2026-07-28, the COAZ *binding* for
+MCP: it binds that framework to the information model of MCP protocol version
+2026-07-28.
+
+## MCP Protocol Version {#mcp-version}
+
+Each MCP protocol version can add, remove, or change methods and their
+parameters, and the default mappings in this binding depend on those details.
+This binding is therefore pinned to a single MCP protocol version, 2026-07-28
+{{MCP}}, in the same way that a binding to HTTP is pinned to an HTTP version,
+and that version is part of the binding's name. A later MCP protocol version is
+covered by a new version of this binding that carries that MCP version in its
+name. Until such a binding exists, requests introduced by a later MCP version
+are unknown methods and fail closed ({{unknown-methods}}); notifications remain
+pass-through ({{pass-through}}). Methods that earlier MCP versions define and
+2026-07-28 removed are covered in {{earlier-versions}}.
 
 This binding authorizes **all** MCP messages. It does
 so by defining a fixed default mapping for each MCP method ({{default-mappings}}),
@@ -173,8 +188,8 @@ This binding fulfils the binding conformance requirements of the COAZ Framework
 | Mapping location | `x-authzen-mapping` in a tool's `inputSchema`; otherwise the default mapping ({{declared-mappings}}, {{default-mappings}}) |
 | Literal/expression discriminator | framework default: `$` prefix, `$$` escape ({{expressions}}) |
 | Expression language | framework default: Common Expression Language {{CEL}} ({{expressions}}) |
-| Envelopes | `evaluation` and `evaluations` ({{mapping-envelopes}}) |
-| Operations in scope | All MCP methods, per the default mapping table; pass-through set listed ({{default-mappings}}) |
+| Envelopes | `evaluation` and `evaluations`; `for_each` permitted, with a PEP-configured maximum ({{mapping-envelopes}}) |
+| Operations in scope | All client-to-server MCP 2026-07-28 requests, per the default mapping table, plus methods from earlier versions; pass-through set listed ({{default-mappings}}, {{earlier-versions}}) |
 | Default mapping behavior | Per-method default mapping table ({{default-mappings}}) |
 | Declared mapping behavior | MCP server MAY declare a mapping for a tool; overrides the default for that tool ({{declared-mappings}}) |
 | Trust-anchored fields | `subject.id` SHOULD be anchored to the subject-identity claim; when it is, it is enforced by verification against `$token.sub`, and a mapping MAY override its source for edge cases ({{declared-mappings}}) |
@@ -350,17 +365,25 @@ a single top-level member — its envelope — whose key names the AuthZEN API t
 call. This binding permits both envelope keys defined by the framework:
 
 - `evaluation` — a template for a single-decision Access Evaluation request.
-  Every default mapping in this binding uses this envelope
+  Every default mapping in this binding but one uses this envelope
   ({{default-mappings}}), and it is the RECOMMENDED envelope for declared
   mappings that require one decision.
 
 - `evaluations` — a template for a multi-decision Access Evaluations request,
-  for tools whose single invocation requires more than one decision (see
-  {{fig-coaz-multi}}).
+  for operations whose single invocation requires more than one decision (see
+  {{fig-coaz-multi}} and {{subscriptions}}).
 
 A mapping whose top-level structure is anything other than exactly one of these
 two keys is malformed, and the PEP MUST treat it as a mapping error
 ({{mapping-errors}}).
+
+This binding permits `for_each` in an entry of an `evaluations` array, as the
+COAZ Framework defines it {{COAZFW}}, for operations that carry a list of
+entities that each need a decision. The PEP MUST be configured with the
+maximum number of evaluations a constructed request may contain. A mapping
+that would produce more than that maximum, or no evaluations at all, is a
+mapping error ({{mapping-errors}}). The message is allowed only if every
+decision is a permit.
 
 A PDP used with this binding MUST support the Access Evaluation API. Where a
 declared mapping uses the `evaluations` envelope, the PEP MUST either send the
@@ -433,9 +456,10 @@ This binding defines a default mapping for each MCP method. A PEP MUST apply the
 default mapping for a method unless a declared mapping applies to the specific
 operation ({{declared-mappings}}).
 
-Every default mapping uses the `evaluation` envelope ({{mapping-envelopes}})
-and shares the following `subject` and `context`, which establish the subject
-(the user on whose behalf the agent acts) and the agent context:
+Every default mapping except that for `subscriptions/listen`
+({{subscriptions}}) uses the `evaluation` envelope ({{mapping-envelopes}}),
+and all of them share the following `subject` and `context`, which establish
+the subject (the user on whose behalf the agent acts) and the agent context:
 
 ~~~ json
 {
@@ -463,7 +487,13 @@ value, it is a mapping error ({{mapping-errors}}). A PEP that knows its own
 resource identifier from configuration MAY use it directly instead of deriving
 it from `aud`.
 
-The default mappings are:
+This binding targets MCP protocol version 2026-07-28 {{MCP}}. The default
+mappings below cover every client-to-server request defined by that version
+except `server/discover`: `tools/list`, `tools/call`, `resources/list`,
+`resources/templates/list`, `resources/read`, `prompts/list`, `prompts/get`,
+`completion/complete`, and `subscriptions/listen`. `server/discover` and every
+notification are pass-through operations ({{pass-through}}). Methods defined
+only by earlier MCP versions are covered in {{earlier-versions}}.
 
 ## Tools
 
@@ -486,15 +516,15 @@ The default mappings are:
 ## Resources
 
 ~~~ jsonc
-// resources/list
+// resources/list   (resources/templates/list uses the same shape; only
+//                   action.name differs)
 { "evaluation": {
     "subject": { "type": "identity", "id": "$token.sub" },
     "context": { "agent": "$token.?client_id" },
     "action": { "name": "resources/list" },
     "resource": { "type": "mcp_server", "id": "$token.aud" } } }
 
-// resources/read   (resources/subscribe and resources/unsubscribe use the
-//                   same shape; only action.name differs)
+// resources/read
 { "evaluation": {
     "subject": { "type": "identity", "id": "$token.sub" },
     "context": { "agent": "$token.?client_id" },
@@ -533,20 +563,128 @@ The default mappings are:
       "id":   "$params.ref.type == 'ref/prompt' ? params.ref.name : params.ref.uri" } } }
 ~~~
 
-## Logging
+## Subscriptions {#subscriptions}
+
+A `subscriptions/listen` request opens a stream on which the server delivers
+the notifications the client opts in to. The `notifications` filter in its
+`params` lists those notification types and, in `resourceSubscriptions`, the
+URIs of the resources whose updates the client wants. `resourceSubscriptions`
+replaces the `resources/subscribe` method of earlier MCP versions
+({{earlier-versions}}).
+
+The default mapping asks for one decision on opening the stream, against the
+server, and one decision per subscribed URI, in the shape of the
+`resources/subscribe` mapping, using `for_each` ({{mapping-envelopes}}):
 
 ~~~ jsonc
-// logging/setLevel
+// subscriptions/listen
+{ "evaluations": {
+    "subject": { "type": "identity", "id": "$token.sub" },
+    "context": { "agent": "$token.?client_id" },
+    "evaluations": [
+      { "action": { "name": "subscriptions/listen" },
+        "resource": { "type": "mcp_server", "id": "$token.aud" },
+        "context": { "agent": "$token.?client_id", "notifications": "$params.notifications" } },
+      { "for_each": "$params.notifications.?resourceSubscriptions",
+        "action": { "name": "resources/subscribe" },
+        "resource": { "type": "resource", "id": "$item" } } ] } }
+~~~
+
+A request with no `resourceSubscriptions` constructs the stream decision
+alone. The stream is opened only if every decision is a permit, so a denied
+URI refuses the whole request, and the client can retry with fewer URIs.
+
+Notifications delivered on the stream are pass-through and are not authorized
+individually. A `notifications/resources/updated` notification reveals that a
+resource has changed, so a policy that restricts which resources a subject may
+read SHOULD restrict `resources/subscribe` on the same resources.
+
+## Logging
+
+In 2026-07-28 a client sets the log level for an individual request in
+`params._meta["io.modelcontextprotocol/logLevel"]`, which replaces the
+`logging/setLevel` method and is itself deprecated {{MCP}}. No default mapping
+projects it. Two requests that differ only in their requested log level, or in
+whether they request one at all, therefore construct the same AuthZEN request
+and receive the same decision ({{omitted-inputs}}).
+
+A deployment whose policy depends on the requested log level MUST enforce that
+condition independently of the default mappings. For a tool, a declared mapping
+MAY instead project the level, for example as
+`"log_level": "$params._meta[?'io.modelcontextprotocol/logLevel']"` in
+`context`, which omits the field when no level is requested.
+
+## Pass-through Operations {#pass-through}
+
+The following are pass-through: the PEP MUST NOT call the PDP for them and MUST
+allow them to proceed. They are listed explicitly so that the absence of a
+mapping is never interpreted as a deny.
+
+- `server/discover`, which establishes the session and acts on no server
+  resource, as `initialize` does in earlier versions ({{earlier-versions}}).
+
+- all notifications (`notifications/*`), in either direction, which carry no
+  `id` and expect no response. This includes notifications that a later MCP
+  version or an extension defines, not only those listed here. For example,
+  2026-07-28 defines `notifications/cancelled`, `notifications/progress`,
+  `notifications/message`, `notifications/resources/updated`,
+  `notifications/resources/list_changed`, `notifications/tools/list_changed`,
+  `notifications/prompts/list_changed`, and
+  `notifications/subscriptions/acknowledged`.
+
+## Unknown Methods {#unknown-methods}
+
+A request whose `method` has neither a default mapping defined by this binding
+nor an applicable declared mapping, and that is not in the pass-through set
+above, MUST be denied: the PEP MUST NOT allow it to proceed and MUST return an
+authorization denial ({{authorization-denial}}). This ensures that methods
+introduced by future MCP versions or extensions fail closed rather than bypassing
+authorization. The pass-through set is the only set of methods that proceed
+without a PDP decision.
+
+## Multi Round-Trip Requests
+
+In MCP 2026-07-28 a server does not send `sampling/createMessage`,
+`elicitation/create`, or `roots/list` to the client as separate JSON-RPC
+requests. Instead, it answers a client request with an `InputRequiredResult`
+that carries those requests in `inputRequests`, and the client retries the
+original request with its answers in `params.inputResponses`, together with
+any opaque `params.requestState` the server returned.
+
+A retry is an ordinary client request, and the PEP MUST process it as a new
+request. The PEP MUST authorize it with the mapping for its method, applying
+the mapping and calling the PDP afresh, and MUST NOT reuse the decision, or
+any AuthZEN request, constructed for an earlier attempt. Policy, the selected
+mapping, or the inputs may have changed since the earlier attempt.
+`inputResponses` and `requestState` are part of `params` and are therefore
+available to expressions; no default mapping projects them. Authorizing the server's embedded input requests
+themselves is out of scope for this version of the binding.
+
+## Methods from Earlier MCP Versions {#earlier-versions}
+
+MCP 2026-07-28 removed several methods that earlier protocol versions define.
+A PEP that also serves clients using an earlier protocol version MUST apply the
+following default mappings to those methods, in addition to the mappings
+above.
+
+~~~ jsonc
+// logging/setLevel   (replaced in 2026-07-28 by a per-request log level in
+//                     _meta)
 { "evaluation": {
     "subject": { "type": "identity", "id": "$token.sub" },
     "context": { "agent": "$token.?client_id", "level": "$params.level" },
     "action": { "name": "logging/setLevel" },
     "resource": { "type": "mcp_server", "id": "$token.aud" } } }
-~~~
 
-## Tasks
+// resources/subscribe   (resources/unsubscribe uses the same shape; only
+//                        action.name differs. Replaced in 2026-07-28 by
+//                        subscriptions/listen)
+{ "evaluation": {
+    "subject": { "type": "identity", "id": "$token.sub" },
+    "context": { "agent": "$token.?client_id" },
+    "action": { "name": "resources/subscribe" },
+    "resource": { "type": "resource", "id": "$params.uri" } } }
 
-~~~ jsonc
 // tasks/get   (tasks/result and tasks/cancel use the same shape; only
 //              action.name differs)
 { "evaluation": {
@@ -563,34 +701,16 @@ The default mappings are:
     "resource": { "type": "mcp_server", "id": "$token.aud" } } }
 ~~~
 
-## Pass-through Operations
+For earlier protocol versions, `initialize` and `ping` are also pass-through
+operations: they establish and maintain the session and act on no server
+resource.
 
-The following are pass-through: the PEP MUST NOT call the PDP for them and MUST
-allow them to proceed. They are listed explicitly so that the absence of a
-mapping is never interpreted as a deny.
-
-- `ping`
-- all notifications (`notifications/*`), which carry no `id` and expect no
-  response.
-
-## Unknown Methods
-
-A request whose `method` has neither a default mapping defined by this binding
-nor an applicable declared mapping, and that is not in the pass-through set
-above, MUST be denied: the PEP MUST NOT allow it to proceed and MUST return an
-authorization denial ({{authorization-denial}}). This ensures that methods
-introduced by future MCP versions or extensions fail closed rather than bypassing
-authorization. The pass-through set is the only set of methods that proceed
-without a PDP decision.
-
-## Server-initiated Requests
-
-The MCP requests `sampling/createMessage`, `elicitation/create`, and
-`roots/list` are initiated by the server toward the client. The PEP model in
-this binding authorizes client-to-server requests using the client's access
-token, which is not the appropriate identity for server-initiated requests.
-Authorization of server-initiated requests is therefore out of scope for this
-version of the binding.
+In earlier protocol versions, `sampling/createMessage`, `elicitation/create`,
+and `roots/list` are JSON-RPC requests sent by the server to the client. The
+PEP model in this binding authorizes client-to-server requests using the
+client's access token, which is not the appropriate identity for
+server-initiated requests. Authorization of those requests is out of scope for
+this version of the binding.
 
 # Declared Mappings {#declared-mappings}
 
@@ -956,7 +1076,7 @@ properties, and MUST verify the trust-anchored `subject.id` ({{declared-mappings
 before relying on it. The trust placed in the server as the author of declared
 mappings MUST be considered in the deployment's threat model.
 
-## Authorization Granularity and Omitted Inputs
+## Authorization Granularity and Omitted Inputs {#omitted-inputs}
 
 An AuthZEN decision applies to the request constructed by the selected mapping.
 Two MCP messages that differ only in an input the mapping does not project can
