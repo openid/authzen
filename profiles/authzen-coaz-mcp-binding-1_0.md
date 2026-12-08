@@ -488,23 +488,12 @@ resource identifier from configuration MAY use it directly instead of deriving
 it from `aud`.
 
 This binding targets MCP protocol version 2026-07-28 {{MCP}}. The default
-mappings below cover every client-to-server request defined by that version:
-`server/discover`, `tools/list`, `tools/call`, `resources/list`,
+mappings below cover every client-to-server request defined by that version
+except `server/discover`: `tools/list`, `tools/call`, `resources/list`,
 `resources/templates/list`, `resources/read`, `prompts/list`, `prompts/get`,
-`completion/complete`, and `subscriptions/listen`. Every notification is a
-pass-through operation. Methods defined only by earlier MCP versions are
-covered in {{earlier-versions}}.
-
-## Discovery
-
-~~~ jsonc
-// server/discover
-{ "evaluation": {
-    "subject": { "type": "identity", "id": "$token.sub" },
-    "context": { "agent": "$token.?client_id" },
-    "action": { "name": "server/discover" },
-    "resource": { "type": "mcp_server", "id": "$token.aud" } } }
-~~~
+`completion/complete`, and `subscriptions/listen`. `server/discover` and every
+notification are pass-through operations ({{pass-through}}). Methods defined
+only by earlier MCP versions are covered in {{earlier-versions}}.
 
 ## Tools
 
@@ -630,6 +619,9 @@ MAY instead project the level, for example as
 The following are pass-through: the PEP MUST NOT call the PDP for them and MUST
 allow them to proceed. They are listed explicitly so that the absence of a
 mapping is never interpreted as a deny.
+
+- `server/discover`, which establishes the session and acts on no server
+  resource, as `initialize` does in earlier versions ({{earlier-versions}}).
 
 - all notifications (`notifications/*`), in either direction, which carry no
   `id` and expect no response. This includes notifications that a later MCP
