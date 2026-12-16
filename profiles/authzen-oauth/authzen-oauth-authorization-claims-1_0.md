@@ -580,7 +580,12 @@ send them concurrently. The evaluation:
   "subject": {
     "type": "user",
     "id": "U0405936",
-    "properties": { "acr": "urn:example:loa:2" }
+    "properties": {
+      "authentication": {
+        "acr": "urn:example:loa:2",
+        "auth_time": 1765900800
+      }
+    }
   },
   "resource": {
     "type": "audience",
@@ -619,7 +624,12 @@ The `groups` search, sent to the PDP's `search_resource_endpoint`:
   "subject": {
     "type": "user",
     "id": "U0405936",
-    "properties": { "acr": "urn:example:loa:2" }
+    "properties": {
+      "authentication": {
+        "acr": "urn:example:loa:2",
+        "auth_time": 1765900800
+      }
+    }
   },
   "action":   { "name": "member" },
   "resource": { "type": "group" },
@@ -646,7 +656,12 @@ The `roles` search differs only in its action and resource type:
   "subject": {
     "type": "user",
     "id": "U0405936",
-    "properties": { "acr": "urn:example:loa:2" }
+    "properties": {
+      "authentication": {
+        "acr": "urn:example:loa:2",
+        "auth_time": 1765900800
+      }
+    }
   },
   "action":   { "name": "assignee" },
   "resource": { "type": "role" },

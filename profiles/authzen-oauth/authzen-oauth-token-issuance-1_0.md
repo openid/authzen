@@ -438,12 +438,30 @@ evaluation and many cannot, and the AS already holds every fact this section
 defines.
 
 Facts are advisory under {{design-goals}}: a PDP that reads none of them
-still renders a decision on the five-tuple. A policy that does read them
-depends on their being present whenever they hold, so an AS MUST include
-each fact this section defines that it established for the request, on every
-occurrence of the entity the fact describes, and an absent fact is one that
-was not established. A client that redeemed an authorization code without
-PKCE carries no `pkce_method`, and a policy that requires PKCE denies it.
+still renders a decision on the five-tuple. They come in two groups, the
+user's ({{user-facts}}) and the client's ({{client-facts}}), and an AS may
+supply either, both, or neither. Each group sits in properties that are
+present whenever the AS supplies the group, so a request shows which groups
+its AS supplies. An AS that supplies a group:
+
+- includes the group's properties on every occurrence of the entity they
+  describe, and
+- includes within them each fact of the group that it established for the
+  request.
+
+Within a group the AS supplies, an absent fact is one that was not
+established. A client that redeemed an authorization code without PKCE
+carries `verified` but no `pkce_method` in it, and a policy that requires
+PKCE denies it.
+
+Where a group is absent, nothing about it is known, including whether its
+facts hold. A PDP whose policy depends on a fact of an absent group to
+decide an evaluation MUST deny that evaluation. This holds for a rule written
+as a prohibition as much as for a requirement: under "public clients are not
+issued refresh tokens", a refresh token gate whose client carries no facts
+is denied, since the PDP cannot tell that the client is not public.
+An AS that stops supplying a group, through a configuration change or a
+rollback, therefore narrows what its PDP permits; it never widens it.
 
 A fact is only as reliable as its source, and facts about the same thing can
 come from different sources. That a client is registered to authenticate
@@ -456,14 +474,18 @@ name says where the fact came from and when it was established.
 
 #### The User {#user-facts}
 
-The properties of a `user` entity describe the authentication from which the
-grant derives, as the AS verified it:
+The user's facts are one property of a `user` entity, `authentication`, an
+object describing the authentication from which the grant derives, as the AS
+verified it:
 
-| Property | Type | Value |
+| Member | Type | Value |
 |---|---|---|
 | `acr` | string | Authentication context class of that authentication |
 | `amr` | array of strings | Authentication methods used, per {{RFC8176}} |
 | `auth_time` | integer | Time of that authentication, as in {{RFC7519}} |
+
+An AS that supplies the user's facts always knows the time of the
+authentication, so `authentication` always carries `auth_time`.
 
 These describe the authentication, not the token request. A token request
 that redeems a grant made earlier, such as a refresh, carries the facts of
@@ -472,7 +494,9 @@ that was.
 
 #### The Client {#client-facts}
 
-The properties of a `client` entity are two objects, one for each source.
+The client's facts are two properties of a `client` entity, one for each
+source. An AS that supplies the client's facts includes both. Neither is ever
+empty, since `source` and `auth_method` are always known.
 
 `registration` holds the client's registration as the AS holds it at the
 time of the request:
@@ -1653,9 +1677,9 @@ evaluations, so the Access Evaluations API. Both name the same target, the
 gate under `audience` and the scope tuple under `protected_resource`
 ({{resource}}), so the top-level
 `resource` serves the gate and the scope tuple carries its own, as
-{{several-targets}} provides. The client is the subject, so it carries its
-facts ({{client-facts}}): an operator registered it to authenticate with
-`private_key_jwt`, and it did.
+{{several-targets}} provides. The AS supplies the client's facts, and the
+client is the subject, so it carries them ({{client-facts}}): an operator
+registered it to authenticate with `private_key_jwt`, and it did.
 
 ~~~ http-message
 POST /access/v1/evaluations HTTP/1.1
@@ -1719,8 +1743,8 @@ Content-Type: application/json
 The AS would mint an access token and a refresh token, so the batch carries a
 gate for each ({{batch}}). Three scopes are requested behind them, and
 `execute_all` allows the AS to issue the permitted subset, per
-{{scope-denial}}. The user carries the facts of the authentication behind
-the code ({{user-facts}}).
+{{scope-denial}}. The AS supplies the user's facts, so the user carries the
+authentication behind the code ({{user-facts}}).
 
 ~~~ json
 {
@@ -1728,9 +1752,11 @@ the code ({{user-facts}}).
     "type": "user",
     "id": "U0405936",
     "properties": {
-      "acr": "urn:example:loa:2",
-      "amr": [ "pwd", "otp" ],
-      "auth_time": 1765900800
+      "authentication": {
+        "acr": "urn:example:loa:2",
+        "amr": [ "pwd", "otp" ],
+        "auth_time": 1765900800
+      }
     }
   },
   "resource": {
@@ -1828,9 +1854,10 @@ deployment configured for `gates`, `client_obtain_for`, and `client_rules`.
 The user's gate tuples lead, followed by the client's gate tuples, the
 obtain-for tuple, the user's scope tuples, and the client's scope tuples
 ({{client-tuples}}). The top-level `subject` serves the user's tuples, and
-each client tuple carries its own. Every occurrence of each party carries
-its facts ({{facts}}), as in {{ex-cc}} and {{ex-downscope}}; they are
-omitted here so that the shape of the batch stays visible.
+each client tuple carries its own. An AS that supplies facts ({{facts}})
+puts them on every occurrence of each party, as in {{ex-cc}} and
+{{ex-downscope}}; they are omitted here so that the shape of the batch stays
+visible.
 
 ~~~ json
 {
@@ -2348,8 +2375,8 @@ receiving pairwise or pseudonymous identifiers sees only the identifier the
 token itself will carry, rather than a durable global identifier. Deployments
 sensitive to this should prefer such identifiers.
 
-The facts of {{facts}} are few, and an AS includes them whenever they hold.
-Beyond them, where further registration members, device posture, or other
+The facts of {{facts}} are few, and an AS that supplies a group includes
+every fact of it that holds. Beyond them, where further registration members, device posture, or other
 context are conveyed, deployments should include only what their policies
 actually consume. The design rule of
 {{design-goals}} already bounds how much that ought to be.
