@@ -177,6 +177,16 @@ The rule is applied throughout and is not re-argued at each mapping.
 decisions it is authoritative for. A PDP may narrow what is issued; it may
 not broaden it, re-subject it, or re-target it ({{no-broadening}}).
 
+**Adoption in parts, without weaker guarantees.** An AS and a PDP need not
+adopt everything this profile can express before either can use it. The
+inputs are divided into classes that a deployment adopts independently
+({{input-classes}}), and the entry point is a policy that reasons over
+requested scopes alone. Leaving a class out limits what the deployment's
+policy can express. It does not weaken what is enforced: the AS's own
+configuration says which evaluations are required ({{configured-coverage}}),
+the authority each one governs is issued only where it was permitted
+({{combining}}), and a missing decision is never a permit.
+
 ## Scope
 
 This document covers **token issuance**: the decision made by an
@@ -218,6 +228,14 @@ Gate tuple:
 Scope tuple:
 : An evaluation request whose action is a requested scope, expressing
   *access authority* at the issuance target. See {{gate-and-scope}}.
+
+Client tuple:
+: An evaluation request whose subject is the client, formed beside the tuples
+  of the party the token will represent. See {{client-tuples}}.
+
+Input class:
+: A kind of input a deployment's policy reasons over, together with the
+  evaluations that carry it. See {{input-classes}}.
 
 # Architecture {#architecture}
 
@@ -306,14 +324,84 @@ what those values are, not where an implementation keeps them.
 
 # Forming the Evaluation Request {#request}
 
+## Input Classes {#input-classes}
+
+A deployment's policy may need much less than everything this profile can
+express. A policy that decides which scopes a subject may hold at which
+target needs scope tuples and nothing else. One that treats a refresh token
+differently from an access token, or one client differently from another,
+needs more. Requiring every AS to form, and every policy to answer, every
+question this profile defines would make the whole vocabulary the price of
+entry for both.
+
+The inputs are therefore divided into classes. The scope class is always
+present, and every other class is adopted independently of the rest:
+
+`scope`:
+: Which scopes the subject may hold at which target. Carried by scope tuples
+  ({{scope-tuple}}). Every deployment has this class.
+
+`gates`:
+: The type of each token minted and the grant it is minted under. Carried by
+  gate tuples ({{gate-tuple}}).
+
+`client_obtain_for`:
+: Whether the client may obtain tokens representing the subject at all.
+  Carried by the obtain-for tuple ({{client-tuples}}).
+
+`client_rules`:
+: Which scopes, and where `gates` is also adopted which token types, the
+  client may hold, whatever party it represents. Carried by client scope and
+  client gate tuples ({{client-tuples}}).
+
+`authorization_details`:
+: What each `authorization_details` entry of the request asks for. Carried
+  by authorization detail tuples ({{rar-tuple}}).
+
+Classes combine freely. A deployment may adopt `authorization_details`
+without `gates`, or `client_rules` without `authorization_details`. Where a
+class is not adopted, the AS forms none of its tuples and the AS's own
+processing governs what that class would have decided, as it would with no
+PDP at all.
+
+### Configured Coverage {#configured-coverage}
+
+The AS is configured with the classes the deployment requires. That
+configuration determines which evaluations the AS forms. An AS MUST form the
+evaluations of every configured class, subject only to the reductions of
+{{residue}}, and MUST NOT form evaluations of a class outside its
+configuration.
+
+The PDP advertises the classes its policy covers in the
+`token_issuance_inputs_supported` member of its metadata ({{discovery}}).
+The advertisement is a check on the AS's configuration, not a source of it.
+An AS that reads the PDP's metadata MUST compare the two, and where the
+configuration includes a class the PDP does not advertise, the AS MUST treat
+the PDP as unavailable and fail closed ({{fail-closed}}). It MUST NOT drop the
+class and proceed. A class the PDP advertises and the AS is not configured
+for has no effect.
+
+The direction matters. If the advertisement selected the evaluations, a PDP
+that stopped advertising `client_rules`, whether through a metadata change, a
+misconfiguration or a rollback, would cause the AS to stop forming client
+tuples, and every restriction written against clients would stop applying
+with no error anywhere. With the configuration authoritative, the same change
+stops issuance until an operator reconciles the two.
+
+A PDP that receives an evaluation in a class its policy does not cover MUST
+return a denial or an error. Either fails closed at the AS.
+
 ## Subject {#subject}
 
-`subject` identifies the party the issued token will represent.
+In the gate, scope, and authorization detail tuples of {{gate-and-scope}},
+`subject` identifies the party the issued token will represent. Client tuples
+({{client-tuples}}) carry the client instead.
 
 `subject.type` MUST be one of the registered values in {{iana-types}}:
 
 * `user` - a natural person.
-* `client` - an OAuth client acting on its own behalf.
+* `client` - an OAuth client, either acting on its own behalf or as the
+  subject of a client tuple.
 * `workload` - a non-human software identity, such as a workload with a
   cryptographic identity document.
 
@@ -430,7 +518,9 @@ rather than as two interpretations of one `action.name`.
 
 A request carrying `authorization_details` ({{RFC9396}}) asks the second
 question in a richer vocabulary than a scope string, and gets a third tuple
-shape ({{rar-tuple}}) rather than a reinterpretation of the second.
+shape ({{rar-tuple}}) rather than a reinterpretation of the second. Client
+tuples ({{client-tuples}}) ask either question again with the client as the
+subject.
 
 ### Gate Tuple {#gate-tuple}
 
@@ -506,8 +596,9 @@ three denied.
 
 ### Authorization Detail Tuple {#rar-tuple}
 
-Where the request carries `authorization_details` ({{RFC9396}}), each entry
-in the array yields one or more evaluations.
+Where `authorization_details` is configured ({{input-classes}}) and the
+request carries `authorization_details` ({{RFC9396}}), each entry in the
+array yields one or more evaluations.
 
 An entry is a product, not a single permission. {{RFC9396}} Section 2.2:
 "When different common data fields are used in combination, the permissions
@@ -600,21 +691,67 @@ PDP. And for a type that carries its multiplicity in a type-specific member,
 it MAY define how an entry decomposes into cells. A binding that defines a
 decomposition also defines how those cells reassemble ({{rar-denial}}) and
 the check its returned entries must pass ({{rar-response}}). Nothing else in
-this profile changes: gate tuples are still formed, the batch is still
-bounded ({{bounded}}), and no entry may be broadened ({{no-broadening}}).
+this profile changes: the tuples of the other configured classes are still
+formed, the batch is still bounded ({{bounded}}), and no entry may be
+broadened ({{no-broadening}}).
 
-### Gate Tuples Are Always Present {#gate-required}
+### Client Tuples {#client-tuples}
 
-An AS MUST include a gate tuple in every evaluation request it forms under
-this profile. A binding MAY require more than one ({{composition}}).
+A decision often turns on the client: this client may never hold
+`files.delete`, this client is not issued refresh tokens. Where the client is
+not itself the party the token represents, the tuples above do not carry it,
+and per {{design-goals}} an identity the decision depends on belongs in the
+five-tuple rather than in `context`. The client is therefore the subject of
+tuples of its own.
 
-The floor is therefore two evaluations for a single-target request naming
-scopes, and one for a single-target request naming none. Deployments are
-expected to write issuance policy
-for every token type and grant combination their AS can produce; a PDP that
-advertises support for this profile renders a decision on any registered gate
-action it is sent ({{discovery}}), so an AS never has to predict which
-combinations a given PDP has policy for.
+The obtain-for tuple, in the `client_obtain_for` class, asks whether the
+client may obtain tokens representing the subject at all:
+
+| Member | Value |
+|---|---|
+| `subject` | `type` `client`, `id` the authenticated `client_id` |
+| `action.name` | `oauth:obtain_for` |
+| `resource` | the `type` and `id` of the represented party's `subject` |
+
+The AS forms one obtain-for tuple per request.
+
+In the `client_rules` class, the AS forms a client tuple for each scope
+tuple, and for each gate tuple where `gates` is also configured. Each is
+identical to the tuple it repeats except that its `subject` is the client, as
+above. A client scope tuple asks whether the client may ever hold that scope
+at that target; a client gate tuple asks whether the client may ever be
+issued that token type, under that grant, for that target.
+
+A client tuple can only narrow. The represented party's tuples decide what
+authority the token carries, and a client tuple permits or withholds that
+authority for this client ({{combining}}).
+
+Where the client is the represented party, as in a `client_credentials`
+request, its tuples are already the scope and gate tuples, and the AS MUST
+NOT form client tuples.
+
+{{ex-client}} shows both kinds in one batch.
+
+### Gate Tuples Where Configured {#gate-required}
+
+An AS whose configuration includes `gates` ({{input-classes}}) MUST include
+the gate tuples of {{batch}} in every evaluation request it forms under this
+profile. A binding MAY require more than one per token type
+({{composition}}).
+
+The floor for such a deployment is two evaluations for a single-target
+request naming scopes, and one for a single-target request naming none.
+Deployments that adopt `gates` are expected to write issuance policy for
+every token type and grant combination their AS can produce; a PDP that
+advertises `gates` renders a decision on any registered gate action it is
+sent ({{discovery}}), so an AS never has to predict which combinations a
+given PDP has policy for.
+
+An AS MUST NOT issue a token for which it formed no evaluation. In a
+deployment without `gates`, a request naming no scope is therefore evaluated
+on the AS's default scope set for that client and target ({{batch}}), and
+where that set is empty and the request carries no authorization details
+entry, the AS MUST fail the request with `invalid_scope`.
 
 ## Context
 
@@ -666,20 +803,24 @@ response.
 
 For each requested target ({{resource}}), the AS forms:
 
-- one gate tuple ({{gate-tuple}}) for each token type other than `id_token`
-  that it would mint, and
-- one scope tuple ({{scope-tuple}}) for each requested scope,
+- where `gates` is configured ({{input-classes}}), one gate tuple
+  ({{gate-tuple}}) for each token type other than `id_token` that it would
+  mint, and
+- one scope tuple ({{scope-tuple}}) for each requested scope, or, where
+  `gates` is not configured and the request names no scope, for each scope
+  of the AS's default set for that client and target,
 
 each carrying that target as its `resource`, under the type its kind takes
 ({{resource}}). A batch therefore mixes resource types, and the top-level
 `resource` of {{AUTHZEN}} Section 7.1.1 can serve as the default for at most
 one of them; the rest carry a `resource` on the individual evaluation object.
-Where the AS would mint an ID token, it forms one further gate tuple, carrying
-the `client_id` as its
-resource and standing outside the per-target set ({{id-token-gate}}). Where
-the request carries `authorization_details`, the AS also forms the
-authorization detail tuples of {{rar-tuple}}, which carry a resource of their
-own.
+Where `gates` is configured and the AS would mint an ID token, it forms one
+further gate tuple, carrying the `client_id` as its resource and standing
+outside the per-target set ({{id-token-gate}}). Where `authorization_details`
+is configured and the request carries `authorization_details`, the AS also
+forms the authorization detail tuples of {{rar-tuple}}, which carry a
+resource of their own. Where `client_obtain_for` or `client_rules` is
+configured, the AS also forms the client tuples of {{client-tuples}}.
 
 A token request may mint more than one token. An `authorization_code` request
 returns an access token and, where the AS issues one, a refresh token; where
@@ -701,12 +842,14 @@ Evaluations API of {{AUTHZEN}} with `options.evaluations_semantic` set to
 `execute_all`, and MUST place gate tuples at the leading indices of the
 `evaluations` array, beginning at index 0. The response lists decisions in
 request order ({{AUTHZEN}} Section 7.2), so the AS recovers which target,
-token type, scope, or authorization detail cell each decision belongs to by
-position.
+token type, scope, authorization detail cell, or client tuple each decision
+belongs to by position.
 
-A request reduces to a single evaluation only when it names one target and
-mints one token type, with no scopes and no authorization details, in which
-case the gate tuple stands alone. {{ex-no-scopes}} is that case, and
+A request reduces to a single evaluation when it yields one tuple: with
+`gates`, a request that names one target and mints one token type, with no
+scopes and no authorization details, so that the gate tuple stands alone;
+without `gates`, a single-target request evaluated on one scope. In either
+case no client tuple is formed. {{ex-no-scopes}} is the first case, and
 {{ex-cc}} the smallest batch.
 
 `execute_all` is required because a denial must be able to narrow the grant
@@ -756,6 +899,27 @@ The error is the one belonging to the parameter that overran the bound:
 ({{RFC8693}}). Where more than one contributed, any of them is correct.
 `invalid_request` is not, because it does not tell the client what to
 shorten.
+
+### Combining Decisions {#combining}
+
+A token is issued, and each token type, scope, and authorization detail cell
+is granted, only where every evaluation the AS's configuration requires for
+it was permitted. The sections that follow apply that rule to each kind of
+tuple. Client tuples combine with the tuples they accompany:
+
+- A denied obtain-for tuple fails the request, with the error and the
+  uniformity required for a gate denial ({{gate-denial}}).
+- A client gate tuple and the gate tuple it repeats are taken together: the
+  gate is permitted only where both were, and {{gate-denial}} applies to the
+  result.
+- A client scope tuple and the scope tuple it repeats are taken together in
+  the same way, and {{scope-denial}} applies to the result.
+
+A decision is a permit only where the response says so. A response whose
+`evaluations` array does not carry a decision for every evaluation in the
+request is malformed, and the AS fails closed ({{fail-closed}}) rather than
+reading the missing items either way. An error, a timeout, or an absent
+decision is never a permit.
 
 ### A Denied Gate {#gate-denial}
 
@@ -1121,7 +1285,10 @@ from the items that speak for the token being minted, which are:
 - the gate tuple naming that token type ({{batch}}), and
 - for the access token, the scope tuples and authorization detail tuples of
   the same target, which describe what that access token carries and speak
-  for no other token type.
+  for no other token type, and
+- the client tuples ({{client-tuples}}) repeating any of those, which speak
+  for the same token as the tuple they repeat; the obtain-for tuple speaks
+  for every token the request mints.
 
 A `token_lifetime` returned on `issue:refresh_token:authorization_code`
 therefore bounds the refresh token and not the access token issued beside it,
@@ -1169,6 +1336,9 @@ retrievable at `/.well-known/authzen-configuration`:
       "https://pdp.example.com/access/v1/evaluations",
   "capabilities": [
     "urn:openid:authzen:capability:token-issuance"
+  ],
+  "token_issuance_inputs_supported": [
+    "gates", "client_obtain_for", "client_rules"
   ]
 }
 ~~~
@@ -1183,14 +1353,23 @@ decisions. This is the same line
 implements a profile's processing rules and not that any particular issuer,
 client, subject, or audience will be accepted.
 
-Advertising the capability is accordingly a commitment to the request shapes
-this profile can produce. A PDP that advertises it MUST render a decision for
-a gate tuple naming any action name composable from the short names
-registered in {{iana-actions}}, and MUST NOT reject the evaluation on the
-grounds that it holds no policy for that action. Denying is a decision; a
-protocol error is not. The same applies to a batch that mixes a gate tuple
-with scope tuples, which is the ordinary shape of a request naming scopes
-({{composition}}).
+A PDP supporting this profile also advertises, in
+`token_issuance_inputs_supported`, the input classes ({{input-classes}}) its
+policy covers, as a JSON array of strings registered in {{iana-classes}}.
+`scope` is never listed, since every deployment covers it, and a PDP that
+omits the member covers `scope` alone. The member describes coverage at the
+granularity of a class: which kinds of question the policy is written to
+answer, not how it answers them. It selects nothing at the AS, which forms
+the evaluations its own configuration requires and uses the member only to
+detect a configuration the PDP does not match ({{configured-coverage}}).
+
+Advertising a class is a commitment to the request shapes it produces. A PDP
+that advertises `gates` MUST render a decision for a gate tuple naming any
+action name composable from the short names registered in {{iana-actions}},
+and MUST NOT reject the evaluation on the grounds that it holds no policy for
+that action. Denying is a decision; a protocol error is not. The same applies
+to the tuples of every class a PDP advertises, and to a batch that mixes
+them, which is the ordinary shape of a request ({{composition}}).
 
 The obligation matters because the gate vocabulary is a product of two
 registries and grows as bindings register short names. An AS pairs the token
@@ -1202,7 +1381,10 @@ per token type and grant combination. Finer granularity would oblige the AS
 to predict what the PDP has policy for, which the rule above exists to avoid,
 and would publish the shape of a deployment's issuance policy in an
 unauthenticated metadata document. Capability granularity in this profile
-tracks vocabulary, not policy. An extension that adds response vocabulary
+tracks vocabulary, not policy. `token_issuance_inputs_supported` stays on
+the coarse side of that line: it has at most one entry per class, and says
+nothing about which token types, grants, clients, or scopes the policy
+addresses. An extension that adds response vocabulary
 registers its own URN, since an AS must understand what it is asked to
 enforce; one that adds only advisory context keys or new registered action
 names does not, since a PDP ignores a context key it does not recognize and
@@ -1227,13 +1409,16 @@ per-request one, and nothing in this profile requires it.
 |---|---|
 | Gate denied for a required token type, or target withheld by an empty `audience` | Fail the request; `access_denied`, or `invalid_target` ({{RFC8693}}) on a token exchange |
 | Gate denied for any other token type | Issue without that token; no error |
+| Obtain-for tuple denied | Fail the request, as for a gate denial |
+| No tuple formed, without `gates` | Fail the request; `invalid_scope` |
 | All scope tuples denied | Fail the request; `invalid_scope` |
 | Some scope tuples denied | Issue with the permitted subset; report via `scope` |
 | No authorization detail entry survives | `invalid_authorization_details` ({{RFC9396}}) |
 | Batch would exceed the bound of {{bounded}} | The error of the parameter that overran it |
 | Shaping key violates {{no-broadening}} | Treat as denial; fail the request |
 | Unknown `crit` member | Treat as denial; fail the request |
-| PDP unreachable or malformed response | Fail closed; HTTP 503 with `Retry-After` ({{fail-closed}}) |
+| PDP unreachable, malformed response, or a decision missing | Fail closed; HTTP 503 with `Retry-After` ({{fail-closed}}) |
+| Configured input class not advertised | Fail closed, as above ({{configured-coverage}}) |
 
 Reason information returned by a PDP is diagnostic and intended for the
 operator of the AS. An AS MUST NOT relay PDP reason strings to the client,
@@ -1242,8 +1427,10 @@ learn it.
 
 # Examples {#examples}
 
-The first example below is shown in full, framed against the HTTPS JSON
-binding of {{AUTHZEN}}. The remaining examples show only the JSON payload.
+Every example below is of a deployment configured for `gates`
+({{input-classes}}), and {{ex-client}} adds both client classes. The first
+example is shown in full, framed against the HTTPS JSON binding of
+{{AUTHZEN}}. The remaining examples show only the JSON payload.
 Each is referenced from the section that specifies the rule it exercises.
 
 The transport is a property of the deployment, not of this profile: an
@@ -1257,8 +1444,8 @@ provides no value.
 ## Client Credentials, One Scope {#ex-cc}
 
 One scope is requested, so the request is one gate tuple ({{gate-tuple}}) and
-one scope tuple ({{scope-tuple}}). This is the floor: two evaluations, so the
-Access Evaluations API. Both name the same target, the gate under `audience`
+one scope tuple ({{scope-tuple}}). This is the floor with `gates`: two
+evaluations, so the Access Evaluations API. Both name the same target, the gate under `audience`
 and the scope tuple under `protected_resource` ({{resource}}), so the top-level
 `resource` serves the gate and the scope tuple carries its own, as
 {{several-targets}} provides.
@@ -1409,6 +1596,84 @@ Had the same subject arrived at the same audience with the same scopes on a
 refresh, index 0 would have read `issue:access_token:refresh_token`, and a
 policy that requires fresh authorization here could deny it while leaving the
 scope tuples untouched.
+
+## Authorization Code, Client Tuples {#ex-client}
+
+The request of {{ex-downscope}}, narrowed to `files.read files.delete`, in a
+deployment configured for `gates`, `client_obtain_for`, and `client_rules`.
+The user's gate tuples lead, followed by the client's gate tuples, the
+obtain-for tuple, the user's scope tuples, and the client's scope tuples
+({{client-tuples}}). The top-level `subject` serves the user's tuples, and
+each client tuple carries its own.
+
+~~~ json
+{
+  "subject":  { "type": "user", "id": "U0405936" },
+  "resource": {
+    "type": "audience",
+    "id": "https://api.example/files"
+  },
+  "context": { "client_id": "chatterbox" },
+  "evaluations": [
+    { "action": {
+        "name": "issue:access_token:authorization_code" } },
+    { "action": {
+        "name": "issue:refresh_token:authorization_code" } },
+    { "subject": { "type": "client", "id": "chatterbox" },
+      "action": {
+        "name": "issue:access_token:authorization_code" } },
+    { "subject": { "type": "client", "id": "chatterbox" },
+      "action": {
+        "name": "issue:refresh_token:authorization_code" } },
+    { "subject": { "type": "client", "id": "chatterbox" },
+      "action": { "name": "oauth:obtain_for" },
+      "resource": { "type": "user", "id": "U0405936" } },
+    { "action": { "name": "files.read" },
+      "resource": {
+        "type": "protected_resource",
+        "id": "https://api.example/files" } },
+    { "action": { "name": "files.delete" },
+      "resource": {
+        "type": "protected_resource",
+        "id": "https://api.example/files" } },
+    { "subject": { "type": "client", "id": "chatterbox" },
+      "action": { "name": "files.read" },
+      "resource": {
+        "type": "protected_resource",
+        "id": "https://api.example/files" } },
+    { "subject": { "type": "client", "id": "chatterbox" },
+      "action": { "name": "files.delete" },
+      "resource": {
+        "type": "protected_resource",
+        "id": "https://api.example/files" } }
+  ],
+  "options": { "evaluations_semantic": "execute_all" }
+}
+~~~
+
+~~~ json
+{
+  "evaluations": [
+    { "decision": true },
+    { "decision": true },
+    { "decision": true },
+    { "decision": false },
+    { "decision": true },
+    { "decision": true },
+    { "decision": true },
+    { "decision": true },
+    { "decision": false }
+  ]
+}
+~~~
+
+The user's tuples permit everything asked. The client's do not: chatterbox is
+not issued refresh tokens (index 3), and may never hold `files.delete`
+(index 8). The refresh token gate was permitted for the user and denied for
+the client, so the AS issues no refresh token ({{gate-denial}}), and the same
+holds for `files.delete`, which is dropped ({{scope-denial}}). The AS issues an access token
+bearing `files.read` alone. Had index 4 been denied, the AS would have failed
+the request whatever the other decisions were ({{combining}}).
 
 ## No Scopes Requested {#ex-no-scopes}
 
@@ -1725,9 +1990,11 @@ addressable by construction.
 
 ## Fail Closed {#fail-closed}
 
-Every failure of the profile - an unreachable PDP, a malformed response, a
-shaping value that violates {{no-broadening}}, an unrecognized `crit`
-member - MUST result in no token being issued. A PDP that cannot be
+Every failure of the profile - an unreachable PDP, a malformed response or
+one missing a decision ({{combining}}), a configured input class the PDP does
+not advertise ({{configured-coverage}}), a shaping value that violates
+{{no-broadening}}, an unrecognized `crit` member - MUST result in no token
+being issued. A PDP that cannot be
 consulted is not an authorization to proceed.
 
 A failure of this kind is not a decision, and an AS MUST NOT report it as
@@ -1773,6 +2040,24 @@ payload size, the number of requests ... or memory consumption". An AS MUST
 NOT rely on it. Those protections take the form of the PDP shedding requests,
 and a request the PDP sheds is one the AS must fail closed on ({{fail-closed}}),
 so leaning on them converts an amplification attack into an outage.
+
+## Policies That Do Not Separate {#non-separable}
+
+Each evaluation in a batch is decided on its own, and the AS combines the
+results ({{combining}}). A rule that depends on more inputs than any one
+evaluation carries cannot be stated as a rule on any one of them. "This
+client may hold `files.delete` only for this user" is such a rule: the client
+scope tuple does not carry the user, the user's scope tuple does not carry the
+client, and the obtain-for tuple carries no scope. Each may be permitted while
+the combination is one the policy prohibits.
+
+A deployment MUST NOT approximate such a rule with evaluations that permit
+more than the rule allows. Where the rule cannot be expressed in the
+evaluations this profile defines, the permission it governs is denied. In the
+example, the client scope tuple for `files.delete` is denied for every user.
+That over-denies, and the direction is deliberate: an input the profile does
+not carry limits what a policy can grant, and does not weaken what it
+enforces.
 
 ## The Policy Decision Point as a Trust Dependency
 
@@ -1879,14 +2164,17 @@ is Specification Required. Initial entries:
 
 | Type | Applies to | Description |
 |---|---|---|
-| `user` | subject | A natural person |
-| `client` | subject | An OAuth client acting on its own behalf |
-| `workload` | subject | A non-human software identity |
+| `user` | subject, resource | A natural person |
+| `client` | subject | An OAuth client |
+| `workload` | subject, resource | A non-human software identity |
 | `audience` | resource | The audience of the access being granted |
 | `protected_resource` | resource | The same target, asked about access rather than issuance |
 
 Change Controller for all initial entries: OpenID Foundation AuthZEN Working
 Group. Specification Document for all initial entries: This document.
+
+`user` and `workload` apply to the resource as the represented party of an
+obtain-for tuple ({{client-tuples}}).
 
 ## AuthZEN Token Issuance Action Names Registry {#iana-actions}
 
@@ -1936,9 +2224,48 @@ Gate action names alone are registered here, since scope values and the action
 names of {{rar-tuple}} are carried verbatim and are not registered
 vocabularies.
 
-This document defines one further name outside the `issue:` prefix:
+This document defines two further names outside the `issue:` prefix:
 `authorization_detail`, which {{rar-tuple}} substitutes for the action of an
-authorization details entry that names none.
+authorization details entry that names none, and `oauth:obtain_for`, the
+action of the obtain-for tuple ({{client-tuples}}).
+
+## AuthZEN Token Issuance Input Classes Registry {#iana-classes}
+
+This specification requests creation of a new registry: the AuthZEN Token
+Issuance Input Classes registry, which tracks the values of the
+`token_issuance_inputs_supported` metadata member ({{discovery}}).
+Registration policy is Specification Required. A registration names the
+class, the tuples that carry it, and the document that defines them.
+Initial entries:
+
+| Class | Carried by |
+|---|---|
+| `gates` | Gate tuples |
+| `client_obtain_for` | The obtain-for tuple |
+| `client_rules` | Client scope and client gate tuples |
+| `authorization_details` | Authorization detail tuples |
+
+Change Controller for all initial entries: OpenID Foundation AuthZEN Working
+Group. Specification Document for all initial entries: This document.
+
+The `scope` class is not registered, since it is never advertised.
+
+## AuthZEN Policy Decision Point Metadata Registry {#iana-metadata}
+
+This specification requests registration of the following PDP metadata
+parameter in the AuthZEN Policy Decision Point Metadata Registry.
+
+Name:
+: `token_issuance_inputs_supported`
+
+Description:
+: JSON array of the token issuance input classes the PDP's policy covers.
+
+Change Controller:
+: OpenID Foundation AuthZEN Working Group
+
+Specification Document:
+: {{discovery}} of this document.
 
 --- back
 
