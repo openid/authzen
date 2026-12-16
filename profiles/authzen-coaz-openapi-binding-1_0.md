@@ -79,7 +79,7 @@ informative:
   RFC8707:
   RFC9111:
   COAZMCP:
-    title: "COAZ-MCP: COAZ Binding for the Model Context Protocol"
+    title: "COAZ-MCP 2026-07-28: COAZ Binding for the Model Context Protocol 2026-07-28"
     target: https://openid.net/specs/authzen-coaz-mcp-binding-1_0.html
     date: 2026
   OAUTH21:
@@ -202,7 +202,7 @@ This binding fulfils the binding conformance requirements of the COAZ Framework
 | Mapping location | `x-authzen-mapping` in the matched Operation Object; otherwise the default mapping ({{declaring-support}}, {{default-mapping}}) |
 | Literal/expression discriminator | framework default: `$` prefix, `$$` escape ({{expressions}}) |
 | Expression language | framework default: Common Expression Language {{CEL}} ({{expressions}}) |
-| Envelopes | `evaluation` and `evaluations` ({{mapping-envelopes}}) |
+| Envelopes | `evaluation` and `evaluations`; `for_each` permitted, with a PEP-configured maximum ({{mapping-envelopes}}) |
 | Operations in scope | Every operation in the OpenAPI document that requires authentication; pass-through set listed ({{default-mapping}}) |
 | Default mapping behavior | A single default mapping over method and route, applied to every in-scope operation ({{default-mapping}}) |
 | Declared mapping behavior | The OpenAPI document author MAY declare a mapping on an operation; it overrides the default for that operation ({{declared-mappings}}) |
@@ -500,11 +500,20 @@ call. This binding permits both envelope keys defined by the framework:
 
 - `evaluations` — a template for a multi-decision Access Evaluations request,
   for operations whose single invocation requires more than one decision (see
-  {{fig-coaz-multi}}).
+  {{fig-coaz-multi}} and {{fig-coaz-for-each}}).
 
 A mapping whose top-level structure is anything other than exactly one of these
 two keys is malformed, and the PEP MUST treat it as a mapping error
 ({{mapping-errors}}).
+
+This binding permits `for_each` in an entry of an `evaluations` array, as the
+COAZ Framework defines it {{COAZFW}}, for operations that carry a list of
+entities that each need a decision, such as a bulk operation whose request body
+lists the identifiers of the resources it acts on. The PEP MUST be configured
+with the maximum number of evaluations a constructed request may contain. A
+mapping that would produce more than that maximum, or no evaluations at all, is
+a mapping error ({{mapping-errors}}), attributable to the request's inputs. The
+request is allowed only if every decision is a permit.
 
 A PDP used with this binding MUST support the Access Evaluation API. Where a
 declared mapping uses the `evaluations` envelope, the PEP MUST either send the
@@ -848,6 +857,68 @@ request, sent to the Access Evaluations API, is:
 ~~~
 {: #fig-authzen-multi title="Resulting Access Evaluations request (multiple evaluations)"}
 
+## Fan-Out Example
+
+An operation that deletes several storage objects in one call lists their
+identifiers in the request body. Each object needs its own `delete` decision,
+and the number of objects is known only when the request arrives. The mapping
+therefore uses `for_each` ({{mapping-envelopes}}): the entry is repeated once
+for each element of `request.body.object_ids`, with the element bound to
+`item`.
+
+~~~ yaml
+paths:
+  /objects/batch-delete:
+    post:
+      operationId: deleteObjects
+      summary: Delete several storage objects
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [object_ids]
+              properties:
+                object_ids:
+                  type: array
+                  items: { type: string }
+      x-authzen-mapping:
+        evaluations:
+          subject: { type: identity, id: "$token.sub" }
+          context: { client: "$token.?client_id" }
+          evaluations:
+            - for_each: "$request.body.object_ids"
+              action: { name: delete }
+              resource: { type: storage_object, id: "$item" }
+      responses:
+        "204": { description: The objects were deleted }
+~~~
+{: #fig-coaz-for-each title="Declared mapping using for_each"}
+
+For a request with body `{"object_ids": ["reports/q3.pdf", "reports/q4.pdf"]}`,
+the resulting Access Evaluations request is:
+
+~~~ json
+{
+  "subject": { "type": "identity", "id": "alice@example.com" },
+  "context": { "client": "https://apps.example.com/expense-portal" },
+  "evaluations": [
+    { "action": { "name": "delete" },
+      "resource": { "type": "storage_object",
+                    "id": "reports/q3.pdf" } },
+    { "action": { "name": "delete" },
+      "resource": { "type": "storage_object",
+                    "id": "reports/q4.pdf" } }
+  ]
+}
+~~~
+{: #fig-authzen-for-each title="Resulting Access Evaluations request (fan-out)"}
+
+The request is allowed only if every decision is a permit, so a denial on any
+one object refuses the whole call. A body whose `object_ids` is empty, or longer
+than the PEP's configured maximum, is a mapping error.
+
 ## Conditional Expression Example
 
 CEL conditionals and built-ins MAY be used in any expression. A funds-transfer
@@ -1171,6 +1242,15 @@ that the PDP evaluated an omitted input. The operation-binding check in
 request after evaluation; it does not make omitted inputs
 authorization-relevant.
 
+## Bounded Fan-Out
+
+A `for_each` list usually comes from the request, typically from its body or
+query, so the caller decides how many decisions the PEP requests. The
+configured maximum ({{mapping-envelopes}}) bounds the load the caller can place
+on the PDP, and the PEP SHOULD refuse an over-limit request before calling the
+PDP. The bound on the buffered body size ({{request-body-handling}}) does not
+replace it, because a small body can still list many identifiers.
+
 ## Fail-Closed Enforcement
 
 As required by the framework, the PEP MUST fail closed: a mapping error, a
@@ -1211,8 +1291,10 @@ OpenAPI document, and to HTTP as the error transport.
 
 COAZ-MCP {{COAZMCP}} is the sibling binding for the Model Context Protocol.
 The two bindings share the same mapping shape, expression language, envelope
-keys, and trust-anchoring rules, and use the same `x-authzen-mapping` key in
-the schema that describes the operation — a tool's `inputSchema` in MCP, an
+keys, `for_each` fan-out, and trust-anchoring rules. Each carries a declared
+mapping at the extension point its protocol provides for the object that
+describes the operation: the `net.openid.authzen/coaz-mcp` key of a tool's
+`_meta` in MCP, and the `x-authzen-mapping` Specification Extension of an
 Operation Object here. An API exposed both as an MCP server and as an
 OpenAPI-described HTTP API can therefore be authorized by the same policy in
 both shapes, provided the mappings project the same action and resource

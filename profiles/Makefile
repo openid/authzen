@@ -22,6 +22,9 @@ all:
 	@ $(MAKE) authzen-coaz-mcp-binding-1_0.xml
 	@ $(MAKE) authzen-coaz-mcp-binding-1_0.html
 	@ $(MAKE) authzen-coaz-mcp-binding-1_0.txt
+	@ $(MAKE) authzen-coaz-openapi-binding-1_0.xml
+	@ $(MAKE) authzen-coaz-openapi-binding-1_0.html
+	@ $(MAKE) authzen-coaz-openapi-binding-1_0.txt
 	@ $(MAKE) authzen-access-request-approval/authzen-access-request-approval-profile-1_0.xml
 	@ $(MAKE) authzen-access-request-approval/authzen-access-request-approval-profile-1_0.html
 	@ $(MAKE) authzen-access-request-approval/authzen-access-request-approval-profile-1_0.txt
