@@ -36,9 +36,16 @@ normative:
     author:
       - ins: "OpenID Foundation AuthZEN Working Group"
         org: "OpenID Foundation"
+  OBLIGATIONS:
+    title: "AuthZEN Obligations Core"
+    target: "https://openid.github.io/authzen/authzen-obligations-core-1_0.html"
+    date: 2026-10-06
+    author:
+      - ins: A. Babeanu
+        name: "Alexandre Babeanu"
+        org: "IndyKite"
 
 informative:
-  RFC7515:
   RFC7643:
   RFC8176:
   RFC8628:
@@ -52,10 +59,10 @@ informative:
   I-D.ietf-oauth-identity-chaining:
   I-D.ietf-oauth-identity-assertion-authz-grant:
   I-D.ietf-oauth-transaction-tokens:
-  OBLIGATIONS:
-    title: "AuthZEN Profile for Obligations 1.0"
-    target: "https://openid.github.io/authzen/authzen-obligations-profile-1_0"
-    date: 2026-09-17
+  OBLIGATION-TYPES:
+    title: "AuthZEN Obligations Core: Standard Types Profile"
+    target: "https://openid.github.io/authzen/authzen-obligations-standard-types-profile-1_0.html"
+    date: 2026
     author:
       - ins: A. Babeanu
         name: "Alexandre Babeanu"
@@ -1051,7 +1058,14 @@ the response `context`:
 
 An AS implementing this profile MUST process `context.issuance` and MUST
 ignore unrecognized members outside it, preserving the advisory character
-that {{AUTHZEN}} gives response context generally.
+that {{AUTHZEN}} gives response context generally. The one exception is the
+`obligations` member, which an AS that has adopted {{OBLIGATIONS}} processes
+as {{obligations}} describes.
+
+Within `context.issuance`, the keys this document and its bindings define are
+classified once, in the sections below, and the classification binds every
+AS implementing the profile. A member that neither defines is advisory, and
+an AS that does not recognize it ignores it.
 
 The examples of {{examples}} carry the envelope on live responses:
 `token_lifetime` in {{ex-cc}}, `claims` in {{ex-downscope}}, and
@@ -1095,6 +1109,13 @@ The PDP decides whether and how much; it does not decide what else. Without
 this rule, an evaluation of `files.read` could return a token bearing
 `admin`, and the token would assert a privilege no evaluation ever
 considered.
+
+What the AS would otherwise have granted is bounded by the request: the
+scopes, targets, and authorization details it names, or, for a request naming
+none, the AS's defaults for that client and target. Where the request redeems
+an existing grant, as a refresh does, that grant bounds it as well. The bound
+covers the claims of the issued token, not only its scopes, since a claim can
+convey authority as surely as a scope can; {{claims}} states how.
 
 ## Constraining Keys
 
@@ -1188,45 +1209,6 @@ for arbitrary authorization detail types. This profile therefore requires:
   type's decomposition ({{rar-tuple}}), the check it defines is such a
   validator.
 
-### `crit`
-
-An array of strings naming members of `claims` ({{claims}}) that are
-themselves mandatory-to-understand. The name and semantics are taken from
-the `crit` header parameter of {{RFC7515}}: an AS that does not understand
-and apply a named member MUST treat the permit as a denial.
-
-`crit` exists because the static classification in this section is
-incomplete. A member of `claims` is normally safe to drop, and is
-occasionally the constraint that made the permit safe.
-
-Consider a PDP that permits a payment and returns:
-
-~~~ json
-{
-  "decision": true,
-  "context": {
-    "issuance": {
-      "claims": { "max_transfer_eur": 500 },
-      "crit": [ "max_transfer_eur" ]
-    }
-  }
-}
-~~~
-
-The ceiling is enforced by the resource server, which reads it from the
-token. An AS that drops the claim issues a token that says nothing about a
-limit: the resource server has nothing to enforce, and a decision that
-authorized 500 euros has become an authorization for any amount. No
-statically classified key catches this, because the scope, lifetime,
-audience, and authorization details are all exactly what the PDP allowed and
-the claim is the only thing that made them safe.
-
-An AS may drop a claim for ordinary reasons, most often because it emits only
-claim names on an allowlist. The vocabulary is domain-specific, so neither
-party can settle the question in advance, and the AS learns at response time
-that it cannot carry the claim. `crit` is what makes that a denial rather
-than a silent broadening.
-
 ## Decorating Keys
 
 ### `claims` {#claims}
@@ -1245,8 +1227,18 @@ access tokens, drawn from the schema of {{RFC7643}}, the search operations of
 MAY return such a claim in `claims` where its policy computes one.
 
 Members of `claims` are advisory under {{mtu}}: an AS that drops them issues
-a less capable token. A PDP that requires a member to be honored MUST name
-it in `crit`.
+a less capable token. A PDP that requires a claim to be carried returns it in
+a `token_claims` obligation instead ({{obligations}}).
+
+An AS MUST NOT place a claim supplied by the PDP in a token unless the AS is
+configured to accept that claim name from the PDP, and drops any other member
+of `claims`. Whether a claim conveys authority depends on what the resource
+server makes of it: `roles` naming an administrative role does, and the AS
+cannot judge that for an arbitrary name. Accepting a name is therefore a
+decision by the operator of the AS to let the PDP's policy set that claim,
+and the configuration is where the bound of {{no-broadening}} is drawn for
+claims. The reserved claims below are outside what that configuration may
+accept.
 
 A PDP MUST NOT set, and an AS MUST reject a response that sets, any of the
 following claims:
@@ -1305,7 +1297,7 @@ Within a token type, an AS MUST compose per-item shaping as follows:
 | `audience` | The requested targets; a target withheld by any item fails the request ({{gate-denial}}) |
 | `authorization_details` | Union of entries, then the per-entry structural check, intersected with the entries reassembled under {{rar-denial}} |
 | `claims` | Merge; see below |
-| `crit` | Union |
+| `token_claims` obligations | Merge with `claims`; see below |
 
 `granted_scope` and `authorization_details` are meaningful only for the access
 token, since no other token type carries them. An AS MUST ignore either key
@@ -1319,7 +1311,112 @@ is no general narrowing merge for arbitrary JSON values, and choosing one
 arbitrarily could broaden the result. Identical values are not a conflict.
 Values returned for different token types are not a conflict either, since
 they shape different tokens. A PDP SHOULD return token-level shaping on a
-single item per token type to avoid the situation.
+single item per token type to avoid the situation. The claims of a
+`token_claims` obligation ({{token-claims}}) take part in the same merge: a
+value it requires that differs from a value in `claims`, or from one another
+`token_claims` obligation requires, for the same member and token type, is a
+conflict.
+
+## Obligations {#obligations}
+
+Some of what a PDP returns must be honored or no token issued, and is not
+among the keys this document classifies as constraining. A claim is the
+common case. A member of `claims` is normally safe to drop, and is
+occasionally the constraint that made the permit safe.
+
+Consider a PDP that permits a payment on the condition that the token carry
+a ceiling. The ceiling is enforced by the resource server, which reads it
+from the token. An AS that drops the claim issues a token that says nothing
+about a limit: the resource server has nothing to enforce, and a decision
+that authorized 500 euros has become an authorization for any amount. No
+constraining key catches this, because the scope, lifetime, audience, and
+authorization details are all exactly what the PDP allowed, and the claim is
+the only thing that made them safe. An AS may drop a claim for ordinary
+reasons, most often because it does not accept that claim name from the PDP
+({{claims}}). The vocabulary is domain-specific, so neither party can settle
+in advance whether a given claim will be carried.
+
+A requirement of this kind is an obligation in the sense of {{OBLIGATIONS}},
+and this profile carries it as one. A PDP that needs a claim carried returns
+it in an obligation of type `token_claims` ({{token-claims}}), alongside
+`issuance` in the decision `context`:
+
+~~~ json
+{
+  "decision": true,
+  "context": {
+    "obligations": [
+      {
+        "id": "obl-1",
+        "type": "token_claims",
+        "properties": {
+          "claims": { "max_transfer_eur": 500 }
+        }
+      }
+    ]
+  }
+}
+~~~
+
+An AS able to carry such claims adopts {{OBLIGATIONS}} as that document
+defines: it lists `obligations` in `supported_mandatory_extensions` and
+`token_claims` in `supported_obligations` in the request `context`, and
+repeats both in the `context` of any evaluation in the batch that carries
+its own, since a per-evaluation `context` replaces the top-level one rather
+than merging with it:
+
+~~~ json
+{
+  "context": {
+    "client_id": "payments-app",
+    "supported_mandatory_extensions": [ "obligations" ],
+    "supported_obligations": [ "token_claims" ]
+  }
+}
+~~~
+
+Where policy requires a claim and the AS has not declared the type,
+{{OBLIGATIONS}} has the PDP return a plain denial for that evaluation. An AS
+that has not adopted it therefore never receives a requirement it would
+drop. It receives a denial, which narrows or fails the request under
+{{combining}}: an AS without the capability can be granted less, and is
+never granted the same thing under weaker enforcement.
+
+An AS that has adopted {{OBLIGATIONS}} processes the obligations of each
+evaluation by that document's rules. An evaluation carrying an obligation the
+AS cannot comply with is treated as denied, and that denial narrows or fails
+the request exactly as a denial returned by the PDP would. Obligation types
+other than `token_claims` are governed by {{OBLIGATIONS}} and by their own
+definitions; {{step-up}} discusses one that an AS cannot honor at the token
+endpoint.
+
+The same mechanism serves an extension of this profile. An extension whose
+response vocabulary an AS must enforce defines that vocabulary as an
+obligation type, so that it reaches only an AS that declared it; an extension
+that adds only advisory members of `context.issuance` needs no type, since an
+AS that does not recognize such a member ignores it ({{envelope}}).
+
+### `token_claims` {#token-claims}
+
+An obligation requiring that the tokens its evaluation speaks for carry the
+given claims. Its `properties` object has one member:
+
+claims:
+: REQUIRED. An object in the form of the `claims` key ({{claims}}): claim
+  names and the values each token MUST carry.
+
+The AS complies when every token the evaluation speaks for, under
+{{aggregation}}, carries each named claim with exactly the given value. It
+cannot comply where a named claim is one it is not configured to accept
+from the PDP ({{claims}}), where the value conflicts with another for the
+same claim and token type ({{aggregation}}), or where the token cannot carry
+the claim at all. A named claim on the reserved list of {{claims}} is not a
+failure to comply: it violates {{no-broadening}}, and the AS MUST reject the
+decision. An unrecognized member of `properties` is one the AS cannot comply
+with, per {{OBLIGATIONS}}.
+
+On a denied evaluation, a `token_claims` obligation requires nothing, since
+that evaluation contributes no authority to any token.
 
 # Discovery {#discovery}
 
@@ -1384,10 +1481,14 @@ unauthenticated metadata document. Capability granularity in this profile
 tracks vocabulary, not policy. `token_issuance_inputs_supported` stays on
 the coarse side of that line: it has at most one entry per class, and says
 nothing about which token types, grants, clients, or scopes the policy
-addresses. An extension that adds response vocabulary registers its own URN, since an AS must understand what it is asked to
-enforce; one that adds only advisory context keys or new registered action
-names does not, since a PDP ignores a context key it does not recognize and
-the rule above already obliges it to decide any registered gate action.
+addresses. An extension of this profile registers no URN of its own. Response
+vocabulary an AS must enforce is an obligation type ({{obligations}}),
+which a PDP returns only to an AS that declared it; an advisory context key
+is ignored by a party that does not recognize it; and the rule above already
+obliges a PDP to decide any registered gate action.
+
+A PDP that may return a `token_claims` obligation implements {{OBLIGATIONS}}
+and advertises it, and the types it can issue, as that document requires.
 
 An operator enabling a new grant or token type nonetheless has a real
 question to answer: whether the deployment's policy anticipates the gate
@@ -1415,7 +1516,7 @@ per-request one, and nothing in this profile requires it.
 | No authorization detail entry survives | `invalid_authorization_details` ({{RFC9396}}) |
 | Batch would exceed the bound of {{bounded}} | The error of the parameter that overran it |
 | Shaping key violates {{no-broadening}} | Treat as denial; fail the request |
-| Unknown `crit` member | Treat as denial; fail the request |
+| Obligation the AS cannot comply with | Treat that evaluation as denied ({{obligations}}) |
 | PDP unreachable, malformed response, or a decision missing | Fail closed; HTTP 503 with `Retry-After` ({{fail-closed}}) |
 | Configured input class not advertised | Fail closed, as above ({{configured-coverage}}) |
 
@@ -1993,9 +2094,8 @@ addressable by construction.
 Every failure of the profile - an unreachable PDP, a malformed response or
 one missing a decision ({{combining}}), a configured input class the PDP does
 not advertise ({{configured-coverage}}), a shaping value that violates
-{{no-broadening}}, an unrecognized `crit` member - MUST result in no token
-being issued. A PDP that cannot be consulted is not an authorization to
-proceed.
+{{no-broadening}} - MUST result in no token being issued. A PDP that cannot
+be consulted is not an authorization to proceed.
 
 A failure of this kind is not a decision, and an AS MUST NOT report it as
 one. Where the PDP could not be reached or its response could not be
@@ -2077,11 +2177,11 @@ mint arbitrary identities.
 
 ## A Step-Up Obligation Is Not Actionable Here {#step-up}
 
-{{OBLIGATIONS}} defines a `step-up` obligation, which requires an enforcement
-point to put the subject through further authentication before honoring a
-decision. An authorization server at the token endpoint cannot do that: the
-subject is not a party to that exchange, and only the client can return them
-to the authorization endpoint with a stronger `acr_values`.
+{{OBLIGATION-TYPES}} defines a `step-up` obligation, which requires an
+enforcement point to put the subject through further authentication before
+honoring a decision. An authorization server at the token endpoint cannot
+do that: the subject is not a party to that exchange, and only the client
+can return them to the authorization endpoint with a stronger `acr_values`.
 
 A PDP governing token issuance therefore SHOULD NOT return one. On a denial it
 changes nothing, since the request already fails. On a permit it is
@@ -2090,15 +2190,21 @@ with an obligation to treat the response as a denial whatever `decision` said,
 so a step-up obligation attached to a permit does not produce a step-up, it
 produces no token.
 
-An AS implementing {{OBLIGATIONS}} SHOULD declare its supported obligation
-types in the request `context` and omit `step-up` from them.
+An AS that adopts {{OBLIGATIONS}} at the token endpoint MUST NOT list
+`step-up` in `supported_obligations`. A PDP whose policy requires a step-up
+then returns a plain denial under {{OBLIGATIONS}}, which is the outcome a
+step-up attached to a permit would have produced, reached without asking the
+AS for something it cannot do.
 
 ## Integrity of the Decision Response
 
-The `crit` mechanism relies on the response arriving intact. An attacker
-able to strip `crit` from a response is also able to change `decision` to
-`true`, so `crit` does not extend the attack surface beyond what transport
-protection between the AS and the PDP must already cover. It is not a
+A `token_claims` obligation relies on the response arriving intact, and on
+the declaration that requested it arriving as sent. {{OBLIGATIONS}} requires
+both: the response is integrity-protected, and a PDP honors the opt-in only
+from an enforcement point it has authenticated. An attacker able to strip an
+obligation from a response is also able to change `decision` to `true`, so
+obligations do not extend the attack surface beyond what transport
+protection between the AS and the PDP must already cover. They are not a
 substitute for that protection, and deployments requiring non-repudiation of
 decisions should use the response signing mechanisms of {{AUTHZEN}}.
 
@@ -2266,6 +2372,23 @@ Change Controller:
 
 Specification Document:
 : {{discovery}} of this document.
+
+## AuthZEN Obligation Types Registry {#iana-obligation-types}
+
+This specification requests registration of the following Obligation Type in
+the AuthZEN Obligation Types Registry established by {{OBLIGATIONS}}.
+
+Obligation Type Name:
+: `token_claims`
+
+Description:
+: Claims that the tokens an issuance evaluation speaks for must carry.
+
+Change Controller:
+: OpenID Foundation AuthZEN Working Group
+
+Specification Document:
+: {{token-claims}} of this document.
 
 --- back
 
