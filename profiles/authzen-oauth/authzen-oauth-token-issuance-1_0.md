@@ -1384,8 +1384,7 @@ unauthenticated metadata document. Capability granularity in this profile
 tracks vocabulary, not policy. `token_issuance_inputs_supported` stays on
 the coarse side of that line: it has at most one entry per class, and says
 nothing about which token types, grants, clients, or scopes the policy
-addresses. An extension that adds response vocabulary
-registers its own URN, since an AS must understand what it is asked to
+addresses. An extension that adds response vocabulary registers its own URN, since an AS must understand what it is asked to
 enforce; one that adds only advisory context keys or new registered action
 names does not, since a PDP ignores a context key it does not recognize and
 the rule above already obliges it to decide any registered gate action.
@@ -1445,8 +1444,9 @@ provides no value.
 
 One scope is requested, so the request is one gate tuple ({{gate-tuple}}) and
 one scope tuple ({{scope-tuple}}). This is the floor with `gates`: two
-evaluations, so the Access Evaluations API. Both name the same target, the gate under `audience`
-and the scope tuple under `protected_resource` ({{resource}}), so the top-level
+evaluations, so the Access Evaluations API. Both name the same target, the
+gate under `audience` and the scope tuple under `protected_resource`
+({{resource}}), so the top-level
 `resource` serves the gate and the scope tuple carries its own, as
 {{several-targets}} provides.
 
@@ -1671,8 +1671,8 @@ The user's tuples permit everything asked. The client's do not: chatterbox is
 not issued refresh tokens (index 3), and may never hold `files.delete`
 (index 8). The refresh token gate was permitted for the user and denied for
 the client, so the AS issues no refresh token ({{gate-denial}}), and the same
-holds for `files.delete`, which is dropped ({{scope-denial}}). The AS issues an access token
-bearing `files.read` alone. Had index 4 been denied, the AS would have failed
+holds for `files.delete`, which is dropped ({{scope-denial}}). The AS
+issues an access token bearing `files.read` alone. Had index 4 been denied, the AS would have failed
 the request whatever the other decisions were ({{combining}}).
 
 ## No Scopes Requested {#ex-no-scopes}
@@ -1994,8 +1994,8 @@ Every failure of the profile - an unreachable PDP, a malformed response or
 one missing a decision ({{combining}}), a configured input class the PDP does
 not advertise ({{configured-coverage}}), a shaping value that violates
 {{no-broadening}}, an unrecognized `crit` member - MUST result in no token
-being issued. A PDP that cannot be
-consulted is not an authorization to proceed.
+being issued. A PDP that cannot be consulted is not an authorization to
+proceed.
 
 A failure of this kind is not a decision, and an AS MUST NOT report it as
 one. Where the PDP could not be reached or its response could not be
