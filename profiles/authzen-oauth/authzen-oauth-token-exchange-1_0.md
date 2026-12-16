@@ -540,7 +540,8 @@ returned value before minting, and its own determination prevails.
 A PDP that asserts a quantitative ceiling in transaction context is
 asserting a constraint that a downstream enforcement point is expected to
 apply, and dropping it would broaden what the token effectively authorizes.
-A PDP asserting such a value MUST name the claim in `crit`, per {{ISSUANCE}}.
+A PDP asserting such a value MUST return it in a `token_claims` obligation,
+per {{ISSUANCE}}.
 
 Requests for replacement Txn-Tokens are a second issuance moment with the
 same tuple shape and require no additional machinery. The invariants that
