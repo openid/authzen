@@ -27,6 +27,9 @@ author:
 normative:
   RFC6749:
   RFC7519:
+  RFC7591:
+  RFC7636:
+  RFC7800:
   RFC8693:
   RFC9396:
   AUTHZEN:
@@ -49,11 +52,14 @@ informative:
   RFC7643:
   RFC8176:
   RFC8628:
+  RFC8705:
   RFC8707:
   RFC9068:
   RFC9126:
+  RFC9449:
   RFC9700:
   RFC9728:
+  I-D.ietf-oauth-client-id-metadata-document:
   I-D.brossard-oauth-rar-authzen:
   I-D.gerber-oauth-deferred-token-response:
   I-D.ietf-oauth-identity-chaining:
@@ -419,6 +425,129 @@ external identity to a local account - that transformation MUST be applied
 *before* the evaluation request is constructed, so that the identifier the
 PDP authorizes is the identifier the token carries.
 
+### Facts About the Parties {#facts}
+
+The AS knows things about the parties to a request that a policy may depend
+on: how and when the user authenticated, whether the client is public or
+confidential, how the client authenticated on this request, whether the
+grant was protected by PKCE, and whether the token will be bound to a key.
+These are attributes of an entity, so the AS carries them in the
+`properties` of the entity they describe. The PDP is never expected to
+retrieve them. Some PDPs can fetch a document or query a registry during
+evaluation and many cannot, and the AS already holds every fact this section
+defines.
+
+Facts are advisory under {{design-goals}}: a PDP that reads none of them
+still renders a decision on the five-tuple. They come in two groups, the
+user's ({{user-facts}}) and the client's ({{client-facts}}), and an AS may
+supply either, both, or neither. Each group sits in properties that are
+present whenever the AS supplies the group, so a request shows which groups
+its AS supplies. An AS that supplies a group:
+
+- includes the group's properties on every occurrence of the entity they
+  describe, and
+- includes within them each fact of the group that it established for the
+  request.
+
+Within a group the AS supplies, an absent fact is one that was not
+established. A client that redeemed an authorization code without PKCE
+carries `verified` but no `pkce_method` in it, and a policy that requires
+PKCE denies it.
+
+Where a group is absent, nothing about it is known, including whether its
+facts hold. A PDP whose policy depends on a fact of an absent group to
+decide an evaluation MUST deny that evaluation. This holds for a rule written
+as a prohibition as much as for a requirement: under "public clients are not
+issued refresh tokens", a refresh token gate whose client carries no facts
+is denied, since the PDP cannot tell that the client is not public.
+An AS that stops supplying a group, through a configuration change or a
+rollback, therefore narrows what its PDP permits; it never widens it.
+
+A fact is only as reliable as its source, and facts about the same thing can
+come from different sources. That a client is registered to authenticate
+with `private_key_jwt` is a statement in its registration, which the client
+may have written itself. That it authenticated with `private_key_jwt` on
+this request is something the AS verified. A policy that confused the two
+would trust a client's description of itself as though the AS had checked
+it. Each fact below therefore has a distinct name for each source, and the
+name says where the fact came from and when it was established.
+
+#### The User {#user-facts}
+
+The user's facts are one property of a `user` entity, `authentication`, an
+object describing the authentication from which the grant derives, as the AS
+verified it:
+
+| Member | Type | Value |
+|---|---|---|
+| `acr` | string | Authentication context class of that authentication |
+| `amr` | array of strings | Authentication methods used, per {{RFC8176}} |
+| `auth_time` | integer | Time of that authentication, as in {{RFC7519}} |
+
+An AS that supplies the user's facts always knows the time of the
+authentication, so `authentication` always carries `auth_time`.
+
+These describe the authentication, not the token request. A token request
+that redeems a grant made earlier, such as a refresh, carries the facts of
+the authentication that made the grant, and `auth_time` says how long ago
+that was.
+
+#### The Client {#client-facts}
+
+The client's facts are two properties of a `client` entity, one for each
+source. An AS that supplies the client's facts includes both. Neither is ever
+empty, since `source` and `auth_method` are always known.
+
+`registration` holds the client's registration as the AS holds it at the
+time of the request:
+
+`source`:
+: String. Who supplied the registration: `administered` by the operator of
+  the AS, `dynamic` through {{RFC7591}}, or `metadata_document` through
+  {{I-D.ietf-oauth-client-id-metadata-document}}.
+
+`client_type`:
+: String. `public` or `confidential`, per Section 2.1 of {{RFC6749}}.
+
+`token_endpoint_auth_method`:
+: String. The client authentication method the client is registered to use,
+  as in {{RFC7591}}.
+
+An AS MAY include further members under the names of the client metadata
+registry of {{RFC7591}}, such as `software_id`, where its configuration calls
+for them. Where `source` is `dynamic` or `metadata_document`, those members
+are the client's own statements, which the AS accepted and did not verify.
+`client_type` is the AS's determination whatever the source.
+
+A client identified by a metadata document is described by the members the
+AS took from the document it retrieved and validated, not by the document's
+location, which is already `subject.id`.
+
+`verified` holds what the AS verified on this request:
+
+`auth_method`:
+: String. The client authentication method used, named as in {{RFC7591}};
+  `none` where the client did not authenticate.
+
+`pkce_method`:
+: String. The `code_challenge_method` of the authorization code redeemed,
+  per {{RFC7636}}.
+
+`cnf`:
+: Object. The key the issued token will be bound to, in the form of the
+  `cnf` claim of {{RFC7800}}: `jkt` for {{RFC9449}}, `x5t#S256` for
+  {{RFC8705}}.
+
+The AS fails a request whose code verifier or proof of possession does not
+verify before it forms any evaluation ({{architecture}}), so a member of
+`verified` always records a check that succeeded.
+
+The client's facts reach the PDP where the client is an entity of the
+request: as the subject of a client credentials request, and as the subject
+of the client tuples of {{client-tuples}}. A deployment whose policy depends
+on how the client authenticated, for a token that represents another party,
+adopts `client_rules` or `client_obtain_for` ({{input-classes}}).
+
 ## Resource {#resource}
 
 For the gate and scope tuples of {{gate-and-scope}}, each `resource.id` MUST be
@@ -770,15 +899,14 @@ The following keys are defined by this document; bindings may define more:
 | Key | Type | Value |
 |---|---|---|
 | `client_id` | string | The authenticated client identifier |
-| `acr` | string | Authentication context class of the subject |
-| `amr` | array of strings | Authentication methods, per {{RFC8176}} |
-| `auth_time` | integer | Time of authentication, as in {{RFC7519}} |
-| `cnf` | object | Confirmation method of the presented credential |
 | `jti` | string | Identifier of the token the AS intends to mint ({{correlation}}) |
 
-The single-type rule of {{envelope}} applies here as well: each key above has
-one JSON type, and bindings defining further context keys MUST state a type
-for each.
+Facts about the parties are not context. They are properties of the
+entities they describe ({{facts}}).
+
+The single-type rule of {{envelope}} applies here and to the facts of
+{{facts}} as well: each key above has one JSON type, and bindings defining
+further context keys or facts MUST state a type for each.
 
 Per {{design-goals}}, any input on which the decision genuinely depends
 belongs in the five-tuple, not here. The grant type is the worked example:
@@ -1549,7 +1677,9 @@ evaluations, so the Access Evaluations API. Both name the same target, the
 gate under `audience` and the scope tuple under `protected_resource`
 ({{resource}}), so the top-level
 `resource` serves the gate and the scope tuple carries its own, as
-{{several-targets}} provides.
+{{several-targets}} provides. The AS supplies the client's facts, and the
+client is the subject, so it carries them ({{client-facts}}): an operator
+registered it to authenticate with `private_key_jwt`, and it did.
 
 ~~~ http-message
 POST /access/v1/evaluations HTTP/1.1
@@ -1558,7 +1688,18 @@ Content-Type: application/json
 Authorization: Bearer <token>
 
 {
-  "subject":  { "type": "client", "id": "svc-reporting" },
+  "subject": {
+    "type": "client",
+    "id": "svc-reporting",
+    "properties": {
+      "registration": {
+        "source": "administered",
+        "client_type": "confidential",
+        "token_endpoint_auth_method": "private_key_jwt"
+      },
+      "verified": { "auth_method": "private_key_jwt" }
+    }
+  },
   "resource": {
     "type": "audience",
     "id": "https://telemetry.example"
@@ -1602,19 +1743,27 @@ Content-Type: application/json
 The AS would mint an access token and a refresh token, so the batch carries a
 gate for each ({{batch}}). Three scopes are requested behind them, and
 `execute_all` allows the AS to issue the permitted subset, per
-{{scope-denial}}.
+{{scope-denial}}. The AS supplies the user's facts, so the user carries the
+authentication behind the code ({{user-facts}}).
 
 ~~~ json
 {
-  "subject":  { "type": "user", "id": "U0405936" },
+  "subject": {
+    "type": "user",
+    "id": "U0405936",
+    "properties": {
+      "authentication": {
+        "acr": "urn:example:loa:2",
+        "amr": [ "pwd", "otp" ],
+        "auth_time": 1765900800
+      }
+    }
+  },
   "resource": {
     "type": "audience",
     "id": "https://api.example/files"
   },
-  "context": {
-    "client_id": "chatterbox",
-    "acr": "urn:example:loa:2"
-  },
+  "context": { "client_id": "chatterbox" },
   "evaluations": [
     {
       "action": {
@@ -1705,7 +1854,10 @@ deployment configured for `gates`, `client_obtain_for`, and `client_rules`.
 The user's gate tuples lead, followed by the client's gate tuples, the
 obtain-for tuple, the user's scope tuples, and the client's scope tuples
 ({{client-tuples}}). The top-level `subject` serves the user's tuples, and
-each client tuple carries its own.
+each client tuple carries its own. An AS that supplies facts ({{facts}})
+puts them on every occurrence of each party, as in {{ex-cc}} and
+{{ex-downscope}}; they are omitted here so that the shape of the batch stays
+visible.
 
 ~~~ json
 {
@@ -1773,8 +1925,9 @@ not issued refresh tokens (index 3), and may never hold `files.delete`
 (index 8). The refresh token gate was permitted for the user and denied for
 the client, so the AS issues no refresh token ({{gate-denial}}), and the same
 holds for `files.delete`, which is dropped ({{scope-denial}}). The AS
-issues an access token bearing `files.read` alone. Had index 4 been denied, the AS would have failed
-the request whatever the other decisions were ({{combining}}).
+issues an access token bearing `files.read` alone. Had index 4 been denied,
+the AS would have failed the request whatever the other decisions were
+({{combining}}).
 
 ## No Scopes Requested {#ex-no-scopes}
 
@@ -2222,8 +2375,10 @@ receiving pairwise or pseudonymous identifiers sees only the identifier the
 token itself will carry, rather than a durable global identifier. Deployments
 sensitive to this should prefer such identifiers.
 
-Where `context` conveys authentication context or device posture, deployments
-should include only what their policies actually consume. The design rule of
+The facts of {{facts}} are few, and an AS that supplies a group includes
+every fact of it that holds. Beyond them, where further registration members, device posture, or other
+context are conveyed, deployments should include only what their policies
+actually consume. The design rule of
 {{design-goals}} already bounds how much that ought to be.
 
 # IANA Considerations

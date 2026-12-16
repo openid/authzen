@@ -302,8 +302,9 @@ being searched for is omitted, and is ignored if present.
 
 ## Context {#search-context}
 
-An AS SHOULD convey in the search `context` the same values it conveys on the
-evaluation request under {{ISSUANCE}}. It MAY additionally convey:
+An AS SHOULD convey on a search the same subject, with the same properties,
+and the same `context` that it conveys on the evaluation request under
+{{ISSUANCE}}. It MAY additionally convey in `context`:
 
 | Key | Type | Value |
 |---|---|---|
@@ -576,15 +577,21 @@ send them concurrently. The evaluation:
 
 ~~~ json
 {
-  "subject":  { "type": "user", "id": "U0405936" },
+  "subject": {
+    "type": "user",
+    "id": "U0405936",
+    "properties": {
+      "authentication": {
+        "acr": "urn:example:loa:2",
+        "auth_time": 1765900800
+      }
+    }
+  },
   "resource": {
     "type": "audience",
     "id": "https://api.example/files"
   },
-  "context": {
-    "client_id": "chatterbox",
-    "acr": "urn:example:loa:2"
-  },
+  "context": { "client_id": "chatterbox" },
   "evaluations": [
     {
       "action": {
@@ -614,12 +621,20 @@ The `groups` search, sent to the PDP's `search_resource_endpoint`:
 
 ~~~ json
 {
-  "subject":  { "type": "user", "id": "U0405936" },
+  "subject": {
+    "type": "user",
+    "id": "U0405936",
+    "properties": {
+      "authentication": {
+        "acr": "urn:example:loa:2",
+        "auth_time": 1765900800
+      }
+    }
+  },
   "action":   { "name": "member" },
   "resource": { "type": "group" },
   "context": {
     "client_id": "chatterbox",
-    "acr": "urn:example:loa:2",
     "audience": ["https://api.example/files"]
   }
 }
@@ -638,12 +653,20 @@ The `roles` search differs only in its action and resource type:
 
 ~~~ json
 {
-  "subject":  { "type": "user", "id": "U0405936" },
+  "subject": {
+    "type": "user",
+    "id": "U0405936",
+    "properties": {
+      "authentication": {
+        "acr": "urn:example:loa:2",
+        "auth_time": 1765900800
+      }
+    }
+  },
   "action":   { "name": "assignee" },
   "resource": { "type": "role" },
   "context": {
     "client_id": "chatterbox",
-    "acr": "urn:example:loa:2",
     "audience": ["https://api.example/files"]
   }
 }
