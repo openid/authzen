@@ -219,9 +219,9 @@ recover it.
 ## Actions {#actions}
 
 A token exchange request produces gate tuples and scope tuples as defined in
-{{ISSUANCE}}, which requires a gate tuple on every request. This binding
-produces **two**, because a token exchange has two parties whose authority
-is in question.
+{{ISSUANCE}}. The `gates` input class of {{ISSUANCE}} is always configured
+for token exchange, and this binding produces **two** gate tuples, because a
+token exchange has two parties whose authority is in question.
 
 Both carry the same `action.name`, of the form
 `issue:<token-type>:token_exchange`, where the token type short name is the
