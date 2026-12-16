@@ -1384,7 +1384,11 @@ Requests MUST include a `Content-Type` header with the value `application/json`,
 
 A successful response is an HTTPS response with a status code of `200` and a `Content-Type` of `application/json`. Its body is a JSON object that conforms to the corresponding response structure, as defined in {{table-api-endpoints}}.
 
-The request URL MUST be the value of the corresponding endpoint parameter, as defined in {{table-api-endpoints}}, if it is provided in the Policy Decision Point metadata ({{pdp-metadata-data-endpoint}}). If no Policy Decision Point metadata is available, the URL SHOULD be formed by appending the default path, as defined in {{table-api-endpoints}}, to the PDP's base URL (which is the `policy_decision_point` value from the Policy Decision Point metadata, if available).
+The request URL MUST be the value of the corresponding endpoint parameter, as defined in {{table-api-endpoints}}, if it is provided in the Policy Decision Point metadata ({{pdp-metadata-data-endpoint}}). If no Policy Decision Point metadata is available, the URL SHOULD be formed by appending the default path, as defined in {{table-api-endpoints}}, to the Policy Decision Point identifier, which is the URL into which the well-known URI string is inserted to form the metadata URL ({{pdp-metadata-access}}). Where valid metadata exists, {{pdp-metadata-data-endpoint-validation}} makes `policy_decision_point` identical to that identifier, so the base URL is the same whether or not metadata is available.
+
+Policy Decision Point metadata is not available only when the PDP does not publish it, which the PDP indicates by answering the metadata request ({{pdp-metadata-access-request}}) with `404`. A failure to retrieve the metadata, such as a timeout, a connection failure or a `5xx` response, and metadata that fails validation ({{pdp-metadata-data-endpoint-validation}}) do not make metadata unavailable, and the PEP MUST NOT form request URLs from the default paths in these cases.
+
+A PEP that has previously retrieved valid metadata from a PDP, or is configured to expect metadata from it, MUST treat a `404` from that PDP's metadata endpoint as a failure to retrieve the metadata. Having retrieved the metadata need not be limited to one running process: a deployment with several PEP instances can share this state, or configure every instance to expect metadata, so that all instances treat a `404` the same way.
 
 The following table provides an overview of the API endpoints defined in this binding:
 
@@ -1802,6 +1806,10 @@ When using unsigned metadata, the party issuing the metadata is the PDP itself. 
 ## Metadata Caching {#security-metadata-caching}
 
 Policy Decision Point metadata is retrieved using an HTTP GET request, as specified in {{pdp-metadata-access-request}}. Normal HTTP caching behaviors apply, meaning that the GET may retrieve a cached copy of the content, rather than the latest copy. Implementations should utilize HTTP caching directives such as Cache-Control with max-age, as defined in {{RFC7234}}, to enable caching of retrieved metadata for appropriate time periods.
+
+How long a PEP continues to use previously retrieved metadata after a failure to retrieve it, before it fails its requests, is a local decision. It affects only availability, since the PEP does not use the default paths in either case.
+
+As a consequence, when a PDP that published metadata is replaced or rolled back to a version that publishes none, a PEP that has retrieved metadata from it or is configured to expect it fails its requests until its configuration or retained state is updated, instead of switching to the default paths. A PEP that has neither cannot distinguish a `404` returned by an intermediary, such as a proxy, from a PDP that does not publish metadata. In that case it forms default-path URLs and sends its requests, with its credentials, to URLs that the PDP's published metadata may not list, or for an API that the PDP may not offer at all.
 
 # IANA Considerations {#iana}
 
