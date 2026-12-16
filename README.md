@@ -7,13 +7,17 @@ The AuthZEN authorization API is versioned in markdown at `api/authorization-api
 
 The latest published version of the spec is available [here](https://openid.github.io/authzen).
 
+## Draft IANA Registries Specification
+
+An IETF Internet-Draft that establishes the IANA registries required by the Authorization API: the "AuthZEN" registry group, the PDP Metadata registry, the `authzen-configuration` well-known URI, and the `authzen` URN sub-namespace. It is at `api/draft-tulshibagwale-authzen-registries.md`. The HTML version is available [here](https://openid.github.io/authzen/draft-tulshibagwale-authzen-registries.html).
+
 ## Draft COAZ Framework
 
 COAZ (Compatible with OpenID AuthZEN) is a protocol-neutral framework for mapping the information model of an arbitrary protocol or interface into a request to the AuthZEN Authorization API. It is at `profiles/authzen-coaz-framework-1_0.md`. The HTML version is available [here](https://openid.github.io/authzen/authzen-coaz-framework-1_0.html).
 
 ## Draft COAZ-MCP Binding
 
-COAZ-MCP is the COAZ binding for the Model Context Protocol (MCP), defining how MCP JSON-RPC messages map into AuthZEN Authorization API requests. It is at `profiles/authzen-coaz-mcp-binding-1_0.md`. The HTML version is available [here](https://openid.github.io/authzen/authzen-coaz-mcp-binding-1_0.html).
+COAZ-MCP 2026-07-28 is the COAZ binding for version 2026-07-28 of the Model Context Protocol (MCP), defining how MCP JSON-RPC messages map into AuthZEN Authorization API requests. It is at `profiles/authzen-coaz-mcp-binding-1_0.md`. The HTML version is available [here](https://openid.github.io/authzen/authzen-coaz-mcp-binding-1_0.html).
 
 ## Draft Access Request and Approval Profile
 A profile that specifies an approval workflow for handling denials in a structured way.
@@ -23,9 +27,17 @@ A companion [Access Request Catalog Profile](https://openid.github.io/authzen/au
 
 Companion [Bulk Access Requests](https://openid.github.io/authzen/authzen-access-request-bulk-profile-1_0.html) and [Callback Notifications](https://openid.github.io/authzen/authzen-access-request-callback-profile-1_0.html) profiles define multi-item requests and authenticated completion notifications, and an [Actor Delegation](https://openid.github.io/authzen/authzen-access-request-actor-profile-1_0.html) profile defines how a PEP conveys the acting party and request origin.
 
-## Draft Obligations Profile
+## Draft Access Request OAuth Profile
 
-A profile that lets a PDP attach mandatory, machine-readable actions -- obligations -- to an authorization decision, which the PEP must carry out in order to honor that decision. It defines the obligation object model, PEP compliance semantics, a set of normative obligation types, and a mechanism for a PDP and PEP to discover which types they mutually support. It is at `profiles/authzen-obligations-profile-1_0.md`. The HTML version is available [here](https://openid.github.io/authzen/authzen-obligations-profile-1_0.html).
+The OAuth binding of the Access Request and Approval Profile, in which an approved access request completes as an issued OAuth access token rather than as a re-evaluation. It defines the token issuance completion mode and binds it to three OAuth asynchronous mechanisms: the Deferred Token Response, CIBA, and the Transaction Authorization Challenge. It is at `profiles/authzen-access-request-oauth/authzen-access-request-oauth-profile-1_0.md`. The HTML version is available [here](https://openid.github.io/authzen/authzen-access-request-oauth-profile-1_0.html).
+
+## Draft Obligations Core
+
+An extension that lets a PDP attach mandatory, machine-readable actions -- obligations -- to an authorization decision, which the PEP must carry out in order to honor that decision. It defines the obligation object model, its fail-closed processing, the opt-in (`supported_mandatory_extensions`) and negotiation mechanism by which a PEP commits to enforcing obligations, binding requirements, and discovery. It is at `profiles/authzen-obligations-core-1_0.md`. The HTML version is available [here](https://openid.github.io/authzen/authzen-obligations-core-1_0.html).
+
+## Draft Obligations Core: Standard Types Profile
+
+A profile of the Obligations Core that defines a set of standard obligation types -- `step-up`, `notification`, and `session_termination` -- and the conformance requirements for PDPs and PEPs that implement them. It is at `profiles/authzen-obligations-standard-types-profile-1_0.md`. The HTML version is available [here](https://openid.github.io/authzen/authzen-obligations-standard-types-profile-1_0.html).
 
 ## Draft OAuth 2.0 Token Issuance Profile
 
