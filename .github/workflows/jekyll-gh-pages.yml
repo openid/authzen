@@ -34,6 +34,9 @@ jobs:
           - name: coaz-mcp-binding
             source: profiles/authzen-coaz-mcp-binding-1_0.md
             html: authzen-coaz-mcp-binding-1_0.html
+          - name: coaz-rar-binding
+            source: profiles/authzen-coaz-rar-binding-1_0.md
+            html: authzen-coaz-rar-binding-1_0.html
           - name: mcp-profile
             source: profiles/authzen-mcp-profile-1_0.md
             html: authzen-mcp-profile-1_0.html

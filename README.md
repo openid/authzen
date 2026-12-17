@@ -19,6 +19,10 @@ COAZ (Compatible with OpenID AuthZEN) is a protocol-neutral framework for mappin
 
 COAZ-MCP 2026-07-28 is the COAZ binding for version 2026-07-28 of the Model Context Protocol (MCP), defining how MCP JSON-RPC messages map into AuthZEN Authorization API requests. It is at `profiles/authzen-coaz-mcp-binding-1_0.md`. The HTML version is available [here](https://openid.github.io/authzen/authzen-coaz-mcp-binding-1_0.html).
 
+## Draft COAZ-RAR Binding
+
+COAZ-RAR is the COAZ binding for OAuth 2.0 Rich Authorization Requests (RFC 9396). It lets the definer of an authorization details type publish, in the type's metadata, how an entry of that type maps onto an AuthZEN Authorization API request, which an authorization server applies at token issuance under the OAuth 2.0 Token Issuance Profile. It is at `profiles/authzen-coaz-rar-binding-1_0.md`. The HTML version is available [here](https://openid.github.io/authzen/authzen-coaz-rar-binding-1_0.html).
+
 ## Draft Access Request and Approval Profile
 A profile that specifies an approval workflow for handling denials in a structured way.
 The HTML version is available [here](https://openid.github.io/authzen/authzen-access-request-approval-profile-1_0.html)
