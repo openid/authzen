@@ -65,6 +65,13 @@ normative:
       -
         name: Anthropic
     date: 2026
+  MCPSKILLS:
+    title: "Model Context Protocol Skills Extension"
+    target: https://modelcontextprotocol.io/extensions/skills/overview
+    author:
+      -
+        name: Anthropic
+    date: 2026
   JSONRPC:
     title: "JSON-RPC 2.0 Specification"
     target: https://www.jsonrpc.org/specification
@@ -136,7 +143,10 @@ covered by a new version of this binding that carries that MCP version in its
 name. Until such a binding exists, requests introduced by a later MCP version
 are unknown methods and fail closed ({{unknown-methods}}); notifications remain
 pass-through ({{pass-through}}). Methods that earlier MCP versions define and
-2026-07-28 removed are covered in {{earlier-versions}}.
+2026-07-28 removed are covered in {{earlier-versions}}. This binding also
+defines default mappings for the MCP Skills extension {{MCPSKILLS}}; methods
+from any other extension without an explicit mapping fail closed
+({{unknown-methods}}).
 
 This binding authorizes **all** MCP messages. It does
 so by defining a fixed default mapping for each MCP method ({{default-mappings}}),
@@ -189,7 +199,7 @@ This binding fulfils the binding conformance requirements of the COAZ Framework
 | Literal/expression discriminator | framework default: `$` prefix, `$$` escape ({{expressions}}) |
 | Expression language | framework default: Common Expression Language {{CEL}} ({{expressions}}) |
 | Envelopes | `evaluation` and `evaluations`; `for_each` permitted, with a PEP-configured maximum ({{mapping-envelopes}}) |
-| Operations in scope | All client-to-server MCP 2026-07-28 requests, per the default mapping table, plus methods from earlier versions; pass-through set listed ({{default-mappings}}, {{earlier-versions}}) |
+| Operations in scope | All client-to-server MCP 2026-07-28 requests and MCP Skills extension {{MCPSKILLS}} requests, per the default mappings, plus methods from earlier versions; pass-through set listed ({{default-mappings}}, {{earlier-versions}}) |
 | Default mapping behavior | Per-method default mapping table ({{default-mappings}}) |
 | Declared mapping behavior | MCP server MAY declare a mapping for a tool; overrides the default for that tool ({{declared-mappings}}) |
 | Trust-anchored fields | `subject.id` SHOULD be anchored to the subject-identity claim; when it is, it is enforced by verification against `$token.sub`, and a mapping MAY override its source for edge cases ({{declared-mappings}}) |
@@ -332,7 +342,8 @@ This binding exposes two input variables to expressions:
 : A map corresponding to the `params` object of the MCP JSON-RPC request being
   authorized. For `tools/call` this includes `name` (the tool name) and
   `arguments` (the caller-supplied values); for other methods it contains that
-  method's parameters as defined by {{MCP}}. Fields are accessed using standard
+  method's parameters as defined by {{MCP}} or the applicable MCP extension
+  (such as {{MCPSKILLS}}). Fields are accessed using standard
   CEL field or index notation (e.g., `params.name`, `params.arguments.id`,
   `params.uri`, or `params.arguments["customer-id"]`).
 
@@ -553,26 +564,31 @@ the subject (the user on whose behalf the agent acts) and the agent context:
 {: #fig-default-envelope title="Shared default-mapping shape"}
 
 For methods that target the MCP server as a whole rather than a specific item,
-`resource.id` identifies this MCP server. MCP requires access tokens to be
-audience-bound to the target server via resource indicators {{RFC8707}}, so the
-server identity is carried in the `aud` claim. The default mappings express this
-as `$token.aud`, with the following normative resolution: `resource.id` MUST be a
-single string identifying this server. When `aud` is a single string, that value
-is used directly. When `aud` is an array (as permitted by {{RFC7519}}), the PEP
+`resource.id` identifies this MCP server; for methods where an item URI is
+qualified by the originating server (`resources/directory/read` and
+`skills/get`), `resource.properties.mcp_server` carries the same server
+identity. MCP requires access tokens to be audience-bound to the target server
+via resource indicators {{RFC8707}}, so the server identity is carried in the
+`aud` claim. The default mappings express this as `$token.aud`, with the
+following normative resolution: the resolved server identifier MUST be a single
+string identifying this server. When `aud` is a single string, that value is
+used directly. When `aud` is an array (as permitted by {{RFC7519}}), the PEP
 MUST select the single member that identifies this server (its own resource
-identifier per {{RFC8707}}) and use that value; `resource.id` MUST NOT be set to
-an array. If the PEP cannot resolve `aud` to exactly one server-identifying
-value, it is a mapping error ({{mapping-errors}}). A PEP that knows its own
-resource identifier from configuration MAY use it directly instead of deriving
-it from `aud`.
+identifier per {{RFC8707}}) and use that value; the resolved field MUST NOT be
+set to an array. If the PEP cannot resolve `aud` to exactly one
+server-identifying value, it is a mapping error ({{mapping-errors}}). A PEP that
+knows its own resource identifier from configuration MAY use it directly instead
+of deriving it from `aud`.
 
 This binding targets MCP protocol version 2026-07-28 {{MCP}}. The default
 mappings below cover every client-to-server request defined by that version
-except `server/discover`: `tools/list`, `tools/call`, `resources/list`,
+except `server/discover` — `tools/list`, `tools/call`, `resources/list`,
 `resources/templates/list`, `resources/read`, `prompts/list`, `prompts/get`,
-`completion/complete`, and `subscriptions/listen`. `server/discover` and every
-notification are pass-through operations ({{pass-through}}). Methods defined
-only by earlier MCP versions are covered in {{earlier-versions}}.
+`completion/complete`, and `subscriptions/listen` — together with the
+client-to-server requests defined by the MCP Skills extension {{MCPSKILLS}}:
+`resources/directory/read`, `skills/list`, and `skills/get`. `server/discover`
+and every notification are pass-through operations ({{pass-through}}). Methods
+defined only by earlier MCP versions are covered in {{earlier-versions}}.
 
 ## Tools
 
@@ -592,7 +608,7 @@ only by earlier MCP versions are covered in {{earlier-versions}}.
     "resource": { "type": "tool", "id": "$params.name" } } }
 ~~~
 
-## Resources
+## Resources {#resources}
 
 ~~~ jsonc
 // resources/list   (resources/templates/list uses the same shape; only
@@ -609,7 +625,113 @@ only by earlier MCP versions are covered in {{earlier-versions}}.
     "context": { "agent": "$token.?client_id" },
     "action": { "name": "resources/read" },
     "resource": { "type": "resource", "id": "$params.uri" } } }
+
+// resources/directory/read
+{ "evaluation": {
+    "subject": { "type": "identity", "id": "$token.sub" },
+    "context": { "agent": "$token.?client_id" },
+    "action": { "name": "resources/directory/read" },
+    "resource": {
+      "type": "resource",
+      "id": "$params.uri",
+      "properties": { "mcp_server": "$token.aud" } } } }
 ~~~
+
+`resources/directory/read` is defined by the MCP Skills extension {{MCPSKILLS}}
+to list the direct children of a directory resource (such as a skill directory
+or subdirectory). The `mcp_server` resource property identifies the originating
+MCP server (`$token.aud`), distinguishing directory resources across servers
+that expose the same URI.
+
+## Skills {#skills}
+
+The MCP Skills extension {{MCPSKILLS}} defines `skills/list` to discover skills
+offered by an MCP server and `skills/get` to retrieve a specific skill's
+metadata and resource manifest by the URI of its `SKILL.md`. Because distinct
+MCP servers may serve unrelated skills at the same URI, a skill is identified by
+the combination of its originating server identity and its URI {{MCPSKILLS}};
+the `skills/get` mapping therefore includes `mcp_server` under
+`resource.properties`.
+
+~~~ jsonc
+// skills/list
+{ "evaluation": {
+    "subject": { "type": "identity", "id": "$token.sub" },
+    "context": { "agent": "$token.?client_id" },
+    "action": { "name": "skills/list" },
+    "resource": { "type": "mcp_server", "id": "$token.aud" } } }
+
+// skills/get
+{ "evaluation": {
+    "subject": { "type": "identity", "id": "$token.sub" },
+    "context": { "agent": "$token.?client_id" },
+    "action": { "name": "skills/get" },
+    "resource": {
+      "type": "skill",
+      "id": "$params.uri",
+      "properties": { "mcp_server": "$token.aud" } } } }
+~~~
+
+A client holding a skill URI can read `SKILL.md` and supporting files directly
+via `resources/read` ({{resources}}) or list skill directories via
+`resources/directory/read` ({{resources}}) without first calling `skills/list`
+or `skills/get` {{MCPSKILLS}}. A policy that restricts access to a skill SHOULD
+therefore restrict `resources/read` and `resources/directory/read` on that
+skill's URIs consistently with `skills/get` (noting that `resources/read` does
+not carry `resource.properties.mcp_server`).
+
+The following non-normative example illustrates how an MCP `skills/get` request
+is mapped to an AuthZEN Access Evaluation request. Given the `skills/get`
+request:
+
+~~~ json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "skills/get",
+  "params": {
+    "uri": "skill://code-review/SKILL.md"
+  }
+}
+~~~
+{: #fig-skills-get title="Example skills/get JSON-RPC request"}
+
+and an access token with decoded claims:
+
+~~~ json
+{
+  "sub": "alice@example.com",
+  "client_id": "http://agentprovider.com/agent-app-id",
+  "iss": "https://auth.example.com",
+  "aud": "https://mcp.example.com"
+}
+~~~
+{: #fig-skills-token-claims title="Example decoded access token claims for skills/get"}
+
+the resulting Access Evaluation request is:
+
+~~~ json
+{
+  "subject": {
+    "type": "identity",
+    "id": "alice@example.com"
+  },
+  "action": {
+    "name": "skills/get"
+  },
+  "resource": {
+    "type": "skill",
+    "id": "skill://code-review/SKILL.md",
+    "properties": {
+      "mcp_server": "https://mcp.example.com"
+    }
+  },
+  "context": {
+    "agent": "http://agentprovider.com/agent-app-id"
+  }
+}
+~~~
+{: #fig-skills-authzen-eval title="Resulting Access Evaluation request for skills/get"}
 
 ## Prompts
 
