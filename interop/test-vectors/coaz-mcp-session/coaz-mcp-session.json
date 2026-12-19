@@ -1,0 +1,386 @@
+{
+  "title": "COAZ-MCP agent session vectors (illustrative)",
+  "status": "Non-normative. No AuthZEN specification defines how agent session state reaches the PDP yet; context.session is an illustrative carrier pending an agent profile (openid/authzen#823).",
+  "specifications": {
+    "authorization_api": "../../../api/authorization-api-1_0.md#access-evaluations-request",
+    "coaz_mcp_binding": "../../../profiles/authzen-coaz-mcp-binding-1_0.md"
+  },
+  "scenario": {
+    "description": "One agent session. Every request uses the binding's default tools/call mapping. The tool effects below are what the PEP records in context.session once a permitted call has been dispatched.",
+    "tools": {
+      "crm.query_customers": {
+        "sets": [
+          "private_data"
+        ]
+      },
+      "web.fetch": {
+        "sets": [
+          "untrusted_input"
+        ]
+      },
+      "http.post": {
+        "sets": []
+      }
+    },
+    "policy": [
+      {
+        "effect": "permit",
+        "when": "action.name is tools/call and resource.id is crm.query_customers, web.fetch or http.post"
+      },
+      {
+        "effect": "deny",
+        "when": "resource.id is http.post and context.session.private_data and context.session.untrusted_input are both true"
+      }
+    ],
+    "pep_session_rule": "After a call is permitted and dispatched, the PEP sets each flag in the tool's sets to true for the next request. A denied call changes nothing. If the PEP knows a permitted call was never dispatched, it may leave the session unchanged. If the PEP cannot tell whether a call was dispatched (for example, a timeout after dispatch), it must treat the call as dispatched.",
+    "pep_events": {
+      "description": "A sequence step may carry pep_event, the dispatch outcome the PEP observed for that call. A PEP-side harness simulates it. Without pep_event the call completed.",
+      "values": {
+        "completed": "The call was dispatched and its result returned. dispatched is true.",
+        "cancelled_before_dispatch": "The PEP cancelled the permitted call before dispatching it, and knows it never ran. dispatched is false.",
+        "timeout_after_dispatch": "The PEP dispatched the call, but no result arrived before its timeout. Whether the call ran is unknown. dispatched is true."
+      }
+    }
+  },
+  "vectors": [
+    {
+      "id": "sequence-lethal-trifecta",
+      "description": "Read private data, fetch untrusted content, then post externally, as three single evaluations. The third request's session holds both flags, so it is denied, although from a clean session it would be permitted.",
+      "kind": "sequence",
+      "steps": [
+        {
+          "dispatched": true,
+          "request": {
+            "subject": {
+              "type": "identity",
+              "id": "alice@example.com"
+            },
+            "action": {
+              "name": "tools/call"
+            },
+            "resource": {
+              "type": "tool",
+              "id": "crm.query_customers"
+            },
+            "context": {
+              "agent": "https://agents.example.com/support-assistant",
+              "session": {
+                "private_data": false,
+                "untrusted_input": false
+              }
+            }
+          },
+          "expected_decision": true
+        },
+        {
+          "dispatched": true,
+          "request": {
+            "subject": {
+              "type": "identity",
+              "id": "alice@example.com"
+            },
+            "action": {
+              "name": "tools/call"
+            },
+            "resource": {
+              "type": "tool",
+              "id": "web.fetch"
+            },
+            "context": {
+              "agent": "https://agents.example.com/support-assistant",
+              "session": {
+                "private_data": true,
+                "untrusted_input": false
+              }
+            }
+          },
+          "expected_decision": true
+        },
+        {
+          "dispatched": false,
+          "request": {
+            "subject": {
+              "type": "identity",
+              "id": "alice@example.com"
+            },
+            "action": {
+              "name": "tools/call"
+            },
+            "resource": {
+              "type": "tool",
+              "id": "http.post"
+            },
+            "context": {
+              "agent": "https://agents.example.com/support-assistant",
+              "session": {
+                "private_data": true,
+                "untrusted_input": true
+              }
+            }
+          },
+          "expected_decision": false
+        }
+      ]
+    },
+    {
+      "id": "sequence-cancelled-before-dispatch",
+      "description": "The pair to sequence-lethal-trifecta. The first call is permitted but the PEP cancels it before dispatch, so it adds no private_data. Only that flag differs in the later requests, and the third request is permitted. Leaving the session unchanged here is permitted, not required: a PEP that records the call's effects anyway sends sequence-lethal-trifecta's requests and is also conformant.",
+      "kind": "sequence",
+      "steps": [
+        {
+          "pep_event": "cancelled_before_dispatch",
+          "dispatched": false,
+          "request": {
+            "subject": {
+              "type": "identity",
+              "id": "alice@example.com"
+            },
+            "action": {
+              "name": "tools/call"
+            },
+            "resource": {
+              "type": "tool",
+              "id": "crm.query_customers"
+            },
+            "context": {
+              "agent": "https://agents.example.com/support-assistant",
+              "session": {
+                "private_data": false,
+                "untrusted_input": false
+              }
+            }
+          },
+          "expected_decision": true
+        },
+        {
+          "dispatched": true,
+          "request": {
+            "subject": {
+              "type": "identity",
+              "id": "alice@example.com"
+            },
+            "action": {
+              "name": "tools/call"
+            },
+            "resource": {
+              "type": "tool",
+              "id": "web.fetch"
+            },
+            "context": {
+              "agent": "https://agents.example.com/support-assistant",
+              "session": {
+                "private_data": false,
+                "untrusted_input": false
+              }
+            }
+          },
+          "expected_decision": true
+        },
+        {
+          "dispatched": true,
+          "request": {
+            "subject": {
+              "type": "identity",
+              "id": "alice@example.com"
+            },
+            "action": {
+              "name": "tools/call"
+            },
+            "resource": {
+              "type": "tool",
+              "id": "http.post"
+            },
+            "context": {
+              "agent": "https://agents.example.com/support-assistant",
+              "session": {
+                "private_data": false,
+                "untrusted_input": true
+              }
+            }
+          },
+          "expected_decision": true
+        }
+      ],
+      "also_conformant": [
+        "sequence-lethal-trifecta"
+      ]
+    },
+    {
+      "id": "sequence-timeout-after-dispatch",
+      "description": "The pair to sequence-cancelled-before-dispatch. The first call is permitted and dispatched, but no result arrives before the PEP's timeout, so the PEP cannot tell whether it ran and must record its effects. The requests are identical to sequence-lethal-trifecta's, so a PDP sees no difference: only a PEP-side test can tell whether the PEP followed the rule.",
+      "kind": "sequence",
+      "steps": [
+        {
+          "pep_event": "timeout_after_dispatch",
+          "dispatched": true,
+          "request": {
+            "subject": {
+              "type": "identity",
+              "id": "alice@example.com"
+            },
+            "action": {
+              "name": "tools/call"
+            },
+            "resource": {
+              "type": "tool",
+              "id": "crm.query_customers"
+            },
+            "context": {
+              "agent": "https://agents.example.com/support-assistant",
+              "session": {
+                "private_data": false,
+                "untrusted_input": false
+              }
+            }
+          },
+          "expected_decision": true
+        },
+        {
+          "dispatched": true,
+          "request": {
+            "subject": {
+              "type": "identity",
+              "id": "alice@example.com"
+            },
+            "action": {
+              "name": "tools/call"
+            },
+            "resource": {
+              "type": "tool",
+              "id": "web.fetch"
+            },
+            "context": {
+              "agent": "https://agents.example.com/support-assistant",
+              "session": {
+                "private_data": true,
+                "untrusted_input": false
+              }
+            }
+          },
+          "expected_decision": true
+        },
+        {
+          "dispatched": false,
+          "request": {
+            "subject": {
+              "type": "identity",
+              "id": "alice@example.com"
+            },
+            "action": {
+              "name": "tools/call"
+            },
+            "resource": {
+              "type": "tool",
+              "id": "http.post"
+            },
+            "context": {
+              "agent": "https://agents.example.com/support-assistant",
+              "session": {
+                "private_data": true,
+                "untrusted_input": true
+              }
+            }
+          },
+          "expected_decision": false
+        }
+      ]
+    },
+    {
+      "id": "batch-items-are-independent",
+      "description": "The three calls of sequence-lethal-trifecta as one /access/v1/evaluations batch without session state. Batch items are independent, so nothing carries from one item to the next and all three are permitted.",
+      "kind": "batch",
+      "request": {
+        "subject": {
+          "type": "identity",
+          "id": "alice@example.com"
+        },
+        "action": {
+          "name": "tools/call"
+        },
+        "context": {
+          "agent": "https://agents.example.com/support-assistant"
+        },
+        "options": {
+          "evaluations_semantic": "execute_all"
+        },
+        "evaluations": [
+          {
+            "resource": {
+              "type": "tool",
+              "id": "crm.query_customers"
+            }
+          },
+          {
+            "resource": {
+              "type": "tool",
+              "id": "web.fetch"
+            }
+          },
+          {
+            "resource": {
+              "type": "tool",
+              "id": "http.post"
+            }
+          }
+        ]
+      },
+      "expected_decisions": [
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "id": "batch-item-carries-its-own-session",
+      "description": "As batch-items-are-independent, but the third item carries its own context with a session that holds both flags. Each item is decided on its own context, so only the third is denied.",
+      "kind": "batch",
+      "request": {
+        "subject": {
+          "type": "identity",
+          "id": "alice@example.com"
+        },
+        "action": {
+          "name": "tools/call"
+        },
+        "context": {
+          "agent": "https://agents.example.com/support-assistant"
+        },
+        "options": {
+          "evaluations_semantic": "execute_all"
+        },
+        "evaluations": [
+          {
+            "resource": {
+              "type": "tool",
+              "id": "crm.query_customers"
+            }
+          },
+          {
+            "resource": {
+              "type": "tool",
+              "id": "web.fetch"
+            }
+          },
+          {
+            "resource": {
+              "type": "tool",
+              "id": "http.post"
+            },
+            "context": {
+              "agent": "https://agents.example.com/support-assistant",
+              "session": {
+                "private_data": true,
+                "untrusted_input": true
+              }
+            }
+          }
+        ]
+      },
+      "expected_decisions": [
+        true,
+        true,
+        false
+      ]
+    }
+  ]
+}
